@@ -1,4 +1,5 @@
 pre-V2.0.2:
+- pico: `getCurrentPosition()` during a move no longer drains the PIO RX FIFO until it is empty. The period loop pushes every 3 cycles, so that loop stayed full until the state machine stalled on `pull` and the call blocked for the rest of the move. The drain now pops at most the 4-deep FIFO, then polls at most 4 times for one new push. The longest gap between pushes while another command is waiting is 25 cycles, and one poll is an APB read, so four polls cover it
 - pico: without `__FREERTOS`, RP2350 supports 12 steppers and RP2040 8
 - pico: with `__FREERTOS`, RP2350 supports 11 steppers and RP2040 7
 - pico: a direction change needs four pause commands, each at least `MIN_CMD_TICKS`. `addQueueEntry()` inserts any missing ones and returns `AQE_DIR_CHANGE_PAUSE_INJECTED`; retry until `AQE_OK` to queue the command

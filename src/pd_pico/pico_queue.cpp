@@ -296,15 +296,29 @@ int32_t StepperQueue::getCurrentStepCount() const {
     // make the position current.
     //
     // So discard the stale samples and wait for the SM to push a current one.
-    // The wait is short: the period loop reaches its push every 3 cycles, and
-    // the longest gap before it (the step and position-update section) is tens
-    // of cycles. If the SM is instead stalled on a `pull` there is no
-    // meaningful position to report, and the move's own target is the honest
-    // fallback.
-    while (!pio_sm_is_rx_fifo_empty(pio, sm)) {
+    // The RX FIFO is 4 deep, and this program does not join it with the TX
+    // FIFO. Pop at most those 4 words. A loop until empty does not return
+    // while the motor is moving: the period loop pushes every 3 cycles, which
+    // is faster than this function can pop, so the FIFO stays full until the
+    // state machine stalls on `pull`. That stall is the rest of the queued
+    // motion. Four pops remove every word that was already queued. Anything
+    // still in the FIFO, or pushed into the gap below, was written after this
+    // call started.
+    //
+    // The wait below is the gap until the next push. Inside the period loop
+    // that is 3 cycles. Across a pass boundary it is 22 cycles, and 25 when
+    // the pass exits through `pull` with the next word already waiting
+    // (mov/jmp tail, pull, preamble, then 16 cycles to the push). One poll is
+    // an APB read of FSTAT plus the loop, so four polls outlast that gap. A
+    // `pull` that stays stalled produces nothing, and the move's own target
+    // is the honest fallback.
+    for (uint8_t n = 0; n < 4; n++) {
+      if (pio_sm_is_rx_fifo_empty(pio, sm)) {
+        break;
+      }
       pio_sm_get(pio, sm);
     }
-    for (uint16_t spin = 0; spin < 256; spin++) {
+    for (uint8_t spin = 0; spin < 4; spin++) {
       if (!pio_sm_is_rx_fifo_empty(pio, sm)) {
         return (int32_t)pio_sm_get(pio, sm);
       }

@@ -64,16 +64,25 @@ sample as current.
 `src/pd_pico/pico_queue.cpp`:
 
 - **Running** (`getCurrentStepCount`): discard the samples already in the FIFO,
-  then wait for the SM to push a current one. The wait is short — the period
-  loop reaches its push every 3 cycles and the longest gap before it (the step
-  and position-update section) is tens of cycles. If the SM is instead stalled on
-  a `pull`, there is no live position and the move's own target is the fallback
+  then wait for the SM to push a current one. Pop at most 4 words. The FIFO is
+  4 deep, and the period loop pushes every 3 cycles, so a loop until empty
+  never sees an empty FIFO while the motor is moving: the call blocked until
+  the SM stalled on `pull`, which is the rest of the queued motion. Four pops
+  remove every word that was queued before the call. The wait after that is
+  the gap until the next push — every 3 cycles inside the period loop, at most
+  22 cycles between passes, 25 if the pass leaves through `pull` with the
+  next word already waiting. One poll is an APB read of `FSTAT`, so four polls
+  outlast that gap. If the SM is instead stalled on a `pull`, there is no live
+  position and the move's own target is the fallback
   (`queue_end.pos - pos_offset`, which `getCurrentPosition()` turns back into
   `queue_end.pos`).
 
   ```c
-  while (!pio_sm_is_rx_fifo_empty(pio, sm)) pio_sm_get(pio, sm);
-  for (uint16_t spin = 0; spin < 256; spin++) {
+  for (uint8_t n = 0; n < 4; n++) {
+    if (pio_sm_is_rx_fifo_empty(pio, sm)) break;
+    pio_sm_get(pio, sm);
+  }
+  for (uint8_t spin = 0; spin < 4; spin++) {
     if (!pio_sm_is_rx_fifo_empty(pio, sm)) return (int32_t)pio_sm_get(pio, sm);
   }
   return queue_end.pos - pos_offset;
