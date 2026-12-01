@@ -246,6 +246,26 @@ control the direction flags
 |MAX_DIR_DELAY_US | 3120        | [µs]                    |
 
 # FastAccelStepper
+Is this pin number an I2S mux slot rather than a GPIO?
+
+The low five bits are the slot and PIN_I2S_FLAG marks it, so a mux slot is
+`0x40 | slot` -- 64 and up, which is not a pin on any ESP32. Callers that
+would otherwise hand such a value to the GPIO driver have to ask this first:
+the flag is *kept* on a mux direction/enable pin (the queue needs it to find
+the bit in the frame), so stripping it on the way in would lose the slot.
+Every platform without I2S answers false, so the call sites need no #if.
+
+Off ESP32 there is no PIN_I2S_FLAG at all, so nothing can be a mux slot.
+```cpp
+static bool isI2sMuxPin(uint8_t pin) {
+#if defined(PIN_I2S_FLAG)
+  return (pin & PIN_I2S_FLAG) != 0;
+#else
+  (void)pin;
+  return false;
+#endif
+}
+```
 ## Step Pin
 step pin is defined at creation. Here can retrieve the pin
 ```cpp
@@ -287,10 +307,10 @@ so leftover utea=2 cannot pulse during a leading pause.
   uint8_t getDirectionPin() const { return _dirPin; }
   bool directionPinHighCountsUp() const { return _dirHighCountsUp; }
 ```
-Ticks of the pause to issue *before* a direction change (old DIR),
-for pipeline drain (RMT/I2S/MCPWM). 0 means none, so it is also the
-pause count: one pause of this length, or none. Coordinated n-axis
-planners should emit it on every axis, not wait for inject.
+Ticks of the pause to issue *before* a direction change (old DIR), for
+pipeline drain (RMT/I2S/MCPWM). 0 means none, so it is also the pause
+count: one pause of this length, or none. Coordinated n-axis planners
+should emit it on every axis, not wait for inject.
 ```cpp
   uint16_t getDirChangeBeforeTicks() const;
 ```
@@ -629,6 +649,32 @@ forceStopAndNewPosition) and then aborts the coordinated plan.
     return (StepperStopCause)_stop_cause;
   }
 ```
+### resumeCommands()
+Rearm the queue after forceStop() or forceStopAndNewPosition().
+
+Both stops set a queue admission latch: addQueueEntry() then refuses every
+command with AQE_ERROR_COMMANDS_SUSPENDED, including
+addQueueEntry(NULL, start). The latch is a backstop against a planner whose
+own stop flag is wrong, so it stays set until a caller explicitly rearms.
+
+This is the public key to it, and it is required by the low-level
+addQueueEntry() API: without it, a caller that aborted cannot queue again
+on the same connection. The high-level API needs no call -- the ramp clears
+the latch itself on the next fill_queue() pass.
+
+Note this does not resume motion. After forceStopAndNewPosition() the queue
+was emptied and the position was overwritten, so the caller owns the
+coordinate from here (see setCurrentPosition()).
+
+Not for clearing a stop mid-flight: to abort, use forceStop() or
+forceStopAndNewPosition().
+```cpp
+  void resumeCommands();
+```
+True while commands are refused. See resumeCommands().
+```cpp
+  bool areCommandsSuspended() const;
+```
 get the target position for the current move.
 As of now, this position is the view of the stepper task.
 This means, the value will stay unchanged after a move/moveTo until the
@@ -691,7 +737,7 @@ most (in flight):
     driver's in-flight. The direction-change drain must exceed it, because
     the DIR toggle is executed while encoding, not while playing: see
     esp32_before_pause_ticks(). See
-    extras/doc/implemented/idf6_rmt_slow.md.
+    extras/doc/implemented/040_idf6_rmt_slow.md.
 
 Attention:
 - This is only for advanced users: no error checking is implemented.
@@ -953,7 +999,18 @@ Positive values indicate the caller should retry later:
   enqueue the submitted command
 
 Negative values indicate errors (do not retry):
-- AQE_ERROR_TICKS_TOO_LOW (-1):        ticks < getMaxSpeedInTicks()
+- AQE_ERROR_TICKS_TOO_LOW (-1):        the command is too fast to be
+  queued. Two separate checks, and the second is the one that surprises:
+  ticks must be >= getMaxSpeedInTicks(), AND the command's total duration
+  must be >= MIN_CMD_TICKS (200us, i.e. TICKS_PER_S / 5000). The duration
+  is ticks * steps for a multi-step command, so a command of `steps` steps
+  at period `ticks` is accepted when ticks * steps >= MIN_CMD_TICKS. A
+  pause (steps == 0) and a single-step command have duration == ticks, so
+  for those two the period itself must clear MIN_CMD_TICKS: a single step
+  cannot be queued faster than 200us, however fast the driver is.
+  Consequence: getMaxSpeedInTicks() is the fastest *period*, not the
+  fastest value that can appear as `ticks` on its own. To run at that
+  period, put enough steps in the command to reach MIN_CMD_TICKS.
 - AQE_ERROR_EMPTY_QUEUE_TO_START (-2): Empty command with start=true, but
 queue empty
 - AQE_ERROR_NO_DIR_PIN_TO_TOGGLE (-3): count_up=false without direction pin
