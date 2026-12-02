@@ -556,7 +556,10 @@ AqeResultCode FastAccelStepperEngine::synchronizedStart(
     if (q == nullptr || q->isRunning()) {
       continue;
     }
-    if (q->isQueueEmpty()) {
+    // Not isQueueEmpty(): queueEntries() ends with fasEnableInterrupts(), which
+    // on ESP32 unmasks unconditionally, so the following arms would run with
+    // interrupts enabled and a task switch could delay them by a tick.
+    if (q->read_idx == q->next_write_idx) {
       continue;  // matches generic contract: empty does not stop the others
     }
     esp32_syncStart_arm(q);
