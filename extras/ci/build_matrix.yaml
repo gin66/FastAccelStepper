@@ -108,7 +108,7 @@ templates:
   rp2040:
     platform: https://github.com/maxgerhardt/platform-raspberrypi.git
     framework: arduino
-    build_src_flags: ["-Werror", "-Wall", "-Wextra"]
+    build_src_flags: ["-Werror", "-Wall", "-Wextra", "-Wno-error=volatile"]
 
 environments:
   esp32:
