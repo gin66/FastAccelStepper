@@ -6,6 +6,7 @@ Version mapping extracted from https://github.com/platformio/platform-espressif3
 
 | PlatformIO | ESP-IDF | Arduino Core | Arduino's underlying IDF | Key Notes |
 |---|---|---|---|---|
+| **9.0.0** | **v6.1.1** | **v4.0.0** | **v6.1.1** | 29 new boards, Arduino 4.x (major API break), initial C5/H2 support, Python 3.15, toolchain 15.2.0+20251204 |
 | **8.0.0** | **v6.1** | **v3.3.12** | **v5.5.5** | 72 new boards, Arduino 3.x (major API break), esptool 5.4, Arduino toolchain 14.2.0+20260121 |
 | **7.1.x** | v6.1.0 | v2.0.17 | v4.4.7 | 7.1.1–7.1.3 bug fixes only |
 | **7.1.0** | **v6.1.0** | v2.0.17 | v4.4.7 | First IDF 6.1 support |
@@ -61,8 +62,8 @@ Version mapping extracted from https://github.com/platformio/platform-espressif3
 1. **Arduino 2.x runs on ESP-IDF v4.4.7** regardless of which ESP-IDF version
    the platform uses directly. When you select `framework = arduino` with
    Arduino core 2.x, you get Arduino on top of IDF v4.4.7, even if the
-   platform's native ESP-IDF is v6.x. Arduino core 3.x (8.0.0+) is instead
-   based on IDF v5.5.5.
+   platform's native ESP-IDF is v6.x. Arduino core 3.x (8.0.0) is instead
+   based on IDF v5.5.5, and Arduino core 4.x (9.0.0+) on IDF v6.1.1.
 
 2. **IDF version jumps** (major platform releases):
    - **6.0.0** → ESP-IDF 5.0 (major API break)
@@ -70,13 +71,20 @@ Version mapping extracted from https://github.com/platformio/platform-espressif3
    - **7.1.0** → ESP-IDF 6.1
    - **8.0.0** → still ESP-IDF 6.1, but switches to Arduino core v3.3.12
      (IDF v5.5.5) — a major Arduino API break. No ESP-IDF 7.x yet.
+   - **9.0.0** → ESP-IDF 6.1.1, and switches to Arduino core v4.0.0
+     (IDF v6.1.1) — another major Arduino API break.
 
-3. **Arduino core versions** progressed from v1.0.x → v2.0.x → v3.3.x, with
-   v3.3.12 being the latest as of 8.0.0.
+3. **Arduino core versions** progressed from v1.0.x → v2.0.x → v3.3.x →
+    v4.0.x, with v4.0.0 being the latest as of 9.0.0.
 
 4. **Toolchain progression**: GCC toolchains went from 8.4.0 → 13.2.0 → 14.2.0 →
-    15.2.0 across the releases. 8.0.0 uses 14.2.0+20260121 for Arduino.
+    15.2.0 across the releases. 8.0.0 uses 14.2.0+20260121 for Arduino, while
+    9.0.0 uses 15.2.0+20251204 for both Arduino and ESP-IDF.
 
 5. **ESP32 chip support expansion**:
    - Original ESP32 → ESP32-S2 (3.0.0) → ESP32-C3 (3.3.0) → ESP32-C6
-     (6.4.0) → ESP32-H2 (6.12.0+)
+     (6.4.0) → ESP32-H2 and ESP32-C5 (9.0.0)
+
+6. **ESP32-H2 needs 9.0.0+** on the official `espressif32` platform: it is the
+   first release that ships the `esp32-h2-devkitm-1` board for both Arduino and
+   ESP-IDF. Older platforms require the pioarduino fork for H2.
