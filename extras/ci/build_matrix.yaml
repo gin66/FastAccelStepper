@@ -146,6 +146,7 @@ environments:
     template: esp32_arduino
     platform: https://github.com/pioarduino/platform-espressif32/releases/download/55.03.312/platform-espressif32.zip
     board: esp32-p4-evboard
+    build_src_flags_extra: ["-Wno-error=missing-field-initializers"]
 
   nanoatmega328:
     template: avr
