@@ -41,8 +41,9 @@ timer/PWM/PIO registers, and the ramp generator's log2 fixed-point math.
 | **140** | [Modular ramp generator](140_modular_ramp_generator.md) | ~2 M | 3–4 w | Major refactor: extract 4 modules, write PC tests, documentation, regression suite. |
 | **150** | [GPIO set support (#316)](150_gpio_set_support.md) | ~300 k | 1 w | Audit toggle vs. set per platform, add `SUPPORT_GPIO_SET` flag, benchmark, test. |
 | **160** | [16-bit GPIO encoding](160_16bit_gpio_encoding.md) | ~800 k | 2–3 w | Cross-cutting type change: `pin_t` in every API, queue struct, platform init; 8-bit retained for AVR. |
+| **185** | [`getCurrentPosition()` blocks during a move (rp2040/rp2350)](185_getCurrentPosition_blocks_during_move.md) | ~50 k | 1 d | Saleae harness did not catch 2.0.1 bug: PIO RX FIFO drain loop blocks for the rest of a move. Create an arch-independent test that calls `getCurrentPosition()` during a move with bounded-time assertion. Test passes on all platforms; fails only on Pico 2.0.1. |
 | **500** | [Interrupt steps in Hz range](500_interrupt_steps_in_Hz_range.md) | ~500 k | 1–2 w | Bug: slow steps (e.g. 1 step/s) are not interruptible — `abort()` / `reset()` effectively non-functional. |
-| **total** | 17 items | ~6.03 M | 17–25 w | Priorities 040–160, plus 500. |
+| **total** | 18 items | ~6.13 M | 19–28 w | Priorities 040–185, plus 500. |
 
 ## Done
 
