@@ -1,3 +1,6 @@
+pre-V2.1.0:
+- API: `FastAccelStepperEngine::synchronizedStart()` now rejects the call and starts no queue if any listed queue is already running, returning `AQE_ERROR_QUEUE_ALREADY_RUNNING`. Previously a running stepper was skipped and the remaining queues were started. Unconnected steppers and empty queues are still skipped. `FasNAxis::pump()` and `FasTimed::pump()` treat the rejection as "not kicked off" and retry on the next pump (#377, PR #378)
+
 2.0.2:
 - pico: `getCurrentPosition()` during a move no longer drains the PIO RX FIFO until it is empty. The period loop pushes every 3 cycles, so that loop stayed full until the state machine stalled on `pull` and the call blocked for the rest of the move. The drain now pops at most the 4-deep FIFO, then polls at most 4 times for one new push. The longest gap between pushes while another command is waiting is 25 cycles, and one poll is an APB read, so four polls cover it
 - pico: without `__FREERTOS`, RP2350 supports 12 steppers and RP2040 8

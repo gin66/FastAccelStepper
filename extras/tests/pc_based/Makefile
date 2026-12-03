@@ -52,7 +52,7 @@ LIB_H=FastAccelStepper.h FastAccelStepperEngine.h log2/Log2Representation.h log2
 	  fas_ramp/RampGenerator.h fas_ramp/RampControl.h fas_ramp/RampCalculator.h \
 	  fas_arch/common.h fas_member/move_timed.h fas_member/add_queue_entry.h pd_test/test_queue.h pd_test/dir_change_pause.h
 LIB_O=FastAccelStepper.o FastAccelStepperEngine.o Log2Representation.o StepperISR_test.o \
-	  RampGenerator.o RampControl.o RampCalculator.o queue_add_entry.o queue_get_position.o queue_init.o queue_utils.o
+	  pd_test_queue.o RampGenerator.o RampControl.o RampCalculator.o queue_add_entry.o queue_get_position.o queue_init.o queue_utils.o
 
 SRC_LIB_H=$(addprefix $(PRJ_ROOT)/src/,$(LIB_H))
 
@@ -187,6 +187,9 @@ queue_utils.o: $(PRJ_ROOT)/src/fas_queue/queue_utils.cpp $(SRC_LIB_H)
 	$(COMPILE.cpp) $< -o $@
 
 StepperISR_test.o: StepperISR_test.cpp $(SRC_LIB_H)
+
+pd_test_queue.o: $(PRJ_ROOT)/src/pd_test/test_queue.cpp $(SRC_LIB_H)
+	$(COMPILE.cpp) $< -o $@
 
 VERSION=$(shell git rev-parse --short HEAD)
 

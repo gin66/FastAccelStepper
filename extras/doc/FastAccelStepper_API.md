@@ -169,12 +169,15 @@ the engine. The periodic task will let the associated LED blink with 1 Hz
 ### Synchronized start
 
 Starts the queues of the steppers in steppers[] in one engine operation,
-so their first command starts on one event. The implementation lives in
-the pd_*/pd_*.cpp file of the build, so the platform decides how.
-A stepper already running is skipped; an empty queue does not stop the
+so their first command starts on one event. The engine pre-checks the
+queues; the platform-specific start lives in the pd_*/pd_*.cpp file of the
+build.
+If any queue is already running, the call is rejected and no queue is
+started; it returns AqeResultCode::ErrorQueueAlreadyRunning.
+Unconnected steppers and empty queues are skipped and do not stop the
 others.
-Returns AqeResultCode::OK or the first non-OK code of a per-stepper
-addQueueEntry(NULL, true) call.
+Otherwise returns AqeResultCode::OK or the first non-OK code of a
+per-stepper addQueueEntry(NULL, true) call.
 ```cpp
   AqeResultCode synchronizedStart(FastAccelStepper** const steppers,
                                   uint8_t cnt);

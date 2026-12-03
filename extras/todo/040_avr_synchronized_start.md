@@ -43,5 +43,5 @@ captured target removes that skew.
 - `src/fas_arch/arduino_avr.h` — `fasDisableInterrupts()` /
   `fasEnableInterrupts()`.
 - [engine_synchronized_start.md](../doc/implemented/engine_synchronized_start.md)
-  — generic layer and the fallback behaviour contract (running steppers
-  skipped, empty queue does not stop the others).
+  — generic layer and the fallback behaviour contract (running queues
+  reject the call, empty queues are skipped).

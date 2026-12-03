@@ -24,8 +24,8 @@ sync, rx, and match machines together
 fixed: those three machines always exist, they always start together,
 and they live on one PIO block.
 
-The FastAccelStepper collection is the pointer list. Already-running
-steppers are skipped. An empty queue does not cancel the others. The
+The FastAccelStepper collection is the pointer list. An already-running
+queue rejects the whole call. An empty queue does not cancel the others. The
 selected steppers may be a subset of one block, and a later stepper
 claims the next block, so one call can name machines on PIO0 and PIO1.
 One CTRL write covers one block. The release is one mask write per
@@ -42,10 +42,10 @@ mask write enables them. Machines already running stay out of the mask.
 
 - Hold each newly connected state machine disabled. `connect()` /
   prefill still pushes the first FIFO word.
-- In `synchronizedStart()`, group the named steppers by PIO. Skip a
-  stepper that is already running. Build one enable mask per block and
-  write it once (`pio_enable_sm_mask_in_sync()`, which also restarts
-  the clock dividers named in the mask).
+- In `synchronizedStart()`, group the named steppers by PIO. The generic
+  wrapper already rejects a call with a running queue. Build one enable
+  mask per block and write it once (`pio_enable_sm_mask_in_sync()`, which
+  also restarts the clock dividers named in the mask).
 - Two blocks in one call start one write apart. Measure that gap on
   the Saleae rig (two steppers on the second PIO, which is stepper 5
   once a block holds four).
@@ -62,4 +62,4 @@ mask write enables them. Machines already running stay out of the mask.
 - can2040 `src/can2040.c` — `pio_setup()`, the CTRL mask write.
 - `extras/doc/pico_pio.md` — PIO usage notes.
 - [engine_synchronized_start.md](../doc/implemented/engine_synchronized_start.md) —
-  running steppers skipped, empty queue does not stop the others.
+  running queues reject the call, empty queues are skipped.

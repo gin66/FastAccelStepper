@@ -235,9 +235,14 @@ class FasTimed {
         }
       }
       AqeResultCode rc = _engine->synchronizedStart(active, n_active);
-      _kicked = n_active > 0;
-      if (rc != AqeResultCode::OK) {
+      if (rc == AqeResultCode::ErrorQueueAlreadyRunning) {
+        // Nothing was started; retry on the next pump.
+        _kicked = false;
+      } else if (rc != AqeResultCode::OK) {
+        _kicked = false;
         _error = true;
+      } else {
+        _kicked = n_active > 0;
       }
     }
     if (_error) {

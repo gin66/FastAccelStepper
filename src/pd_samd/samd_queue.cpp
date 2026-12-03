@@ -451,12 +451,12 @@ StepperQueue* StepperQueue::tryAllocateQueue(FastAccelStepperEngine* engine,
   return q;
 }
 
-AqeResultCode FastAccelStepperEngine::synchronizedStart(
-    FastAccelStepper** const steppers, uint8_t cnt) {
+AqeResultCode FastAccelStepperEngine::_syncStart(
+    FastAccelStepper** const nonNullSteppers, uint8_t cnt) {
   AqeResultCode rc = AqeResultCode::OK;
   fasDisableInterrupts();
   for (uint8_t i = 0; i < cnt; i++) {
-    AqeResultCode e = steppers[i]->addQueueEntry(NULL, true);
+    AqeResultCode e = nonNullSteppers[i]->addQueueEntry(NULL, true);
     if (rc == AqeResultCode::OK && e != AqeResultCode::OK) {
       rc = e;
     }

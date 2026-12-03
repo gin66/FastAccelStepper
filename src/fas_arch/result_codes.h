@@ -39,7 +39,10 @@ enum class AqeResultCode : int8_t {
   // clears it. MUST stay -5: MoveTimedResultCode::ErrorMoveTooLarge occupies
   // -4 and tmrFrom() is a value-preserving cast, so -4 here would report a
   // suspended queue as MOVE_TIMED_TOO_LARGE_ERROR.
-  ErrorCommandsSuspended = -5
+  ErrorCommandsSuspended = -5,
+  // A queue in the list is already running: synchronizedStart() rejects the
+  // call and does not start any queue.
+  ErrorQueueAlreadyRunning = -6
 };
 
 static inline bool aqeRetry(AqeResultCode code) {
@@ -80,6 +83,8 @@ static inline const char* toString(AqeResultCode code) {
       return FAS_PSTR("Error: No Direction Pin to Toggle");
     case AqeResultCode::ErrorCommandsSuspended:
       return FAS_PSTR("Error: Commands Suspended");
+    case AqeResultCode::ErrorQueueAlreadyRunning:
+      return FAS_PSTR("Error: Queue already running");
     default:
       return FAS_PSTR("Unknown Error");
   }
@@ -95,6 +100,7 @@ static inline const char* toString(AqeResultCode code) {
 #define AQE_ERROR_EMPTY_QUEUE_TO_START AqeResultCode::ErrorEmptyQueueToStart
 #define AQE_ERROR_NO_DIR_PIN_TO_TOGGLE AqeResultCode::ErrorNoDirPinToToggle
 #define AQE_ERROR_COMMANDS_SUSPENDED AqeResultCode::ErrorCommandsSuspended
+#define AQE_ERROR_QUEUE_ALREADY_RUNNING AqeResultCode::ErrorQueueAlreadyRunning
 
 // Define the MoveResultCode enum with equivalent values
 enum class MoveResultCode : int8_t {
@@ -133,11 +139,12 @@ static inline const char* toString(MoveResultCode code) {
 
 // MoveTimedResultCode values 0..6 mirror AqeResultCode so that tmrFrom() is a
 // value-preserving cast; MoveBusy/MoveEmpty sit above the AQE range to avoid
-// aliasing AqeResultCode::DirChangePauseInjected. Every negative AqeResultCode
-// needs its mirror entry here for the same reason: AqeResultCode reserves -4
-// for nothing, but ErrorCommandsSuspended is -5 precisely because
-// ErrorMoveTooLarge (-4) already sits in this enum, and a -4 AqeResultCode
-// would cast to MOVE_TIMED_TOO_LARGE_ERROR.
+// aliasing AqeResultCode::DirChangePauseInjected. Negative values must not
+// collide: AqeResultCode reserves -4 for nothing, but ErrorCommandsSuspended is
+// -5 precisely because ErrorMoveTooLarge (-4) already sits in this enum, and a
+// -4 AqeResultCode would cast to MOVE_TIMED_TOO_LARGE_ERROR. A code that
+// moveTimed() cannot return (e.g. ErrorQueueAlreadyRunning at -6) needs no
+// entry here.
 enum class MoveTimedResultCode : int8_t {
   OK = 0,
   QueueFull = 1,

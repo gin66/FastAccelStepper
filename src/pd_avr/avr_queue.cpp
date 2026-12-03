@@ -392,13 +392,13 @@ StepperQueue* StepperQueue::tryAllocateQueue(FastAccelStepperEngine* engine,
 // Fast path: single stepper -> normal startQueue() is sufficient.
 #if defined(stepPinStepperC)
 // 2560/32U4 (with channel C): bitmask approach — any 2 or all 3 channels.
-AqeResultCode FastAccelStepperEngine::synchronizedStart(
-    FastAccelStepper** const steppers, uint8_t cnt) {
+AqeResultCode FastAccelStepperEngine::_syncStart(
+    FastAccelStepper** const nonNullSteppers, uint8_t cnt) {
   AqeResultCode rc = AqeResultCode::OK;
 
   // Fast path: single stepper -> normal startQueue() is sufficient
   if (cnt == 1) {
-    rc = steppers[0]->addQueueEntry(NULL, true);
+    rc = nonNullSteppers[0]->addQueueEntry(NULL, true);
     return rc;
   }
 
@@ -406,10 +406,7 @@ AqeResultCode FastAccelStepperEngine::synchronizedStart(
   // skip running queues and empty queues).
   uint8_t mask = 0;
   for (uint8_t i = 0; i < cnt; i++) {
-    StepperQueue* q = steppers[i]->_queue();
-    if (q->isRunning() || q->isQueueEmpty()) {
-      continue;
-    }
+    StepperQueue* q = nonNullSteppers[i]->_queue();
     mask |= (1 << (uint8_t)q->channel);
   }
 
@@ -422,9 +419,9 @@ AqeResultCode FastAccelStepperEngine::synchronizedStart(
   // Phase 1: arm - write the shared compare value to all participating OCRs
   uint16_t target = AVR_SYNC_TARGET(FAS_TIMER_MODULE) + AVR_SYNC_ARM_DELAY;
   for (uint8_t i = 0; i < cnt; i++) {
-    StepperQueue* q = steppers[i]->_queue();
-    if (q->isRunning() || q->isQueueEmpty()) {
-      continue;
+    StepperQueue* q = nonNullSteppers[i]->_queue();
+    if (!(mask & (1 << (uint8_t)q->channel))) {
+      continue;  // skip running queues and empty queues
     }
     uint8_t rp;
     const struct queue_entry* e;
@@ -466,13 +463,13 @@ AqeResultCode FastAccelStepperEngine::synchronizedStart(
 #else
 // 328P (no channel C): cnt==2 always means A+B — two phases,
 // no bitmask needed because there are exactly two steppers.
-AqeResultCode FastAccelStepperEngine::synchronizedStart(
-    FastAccelStepper** const steppers, uint8_t cnt) {
+AqeResultCode FastAccelStepperEngine::_syncStart(
+    FastAccelStepper** const nonNullSteppers, uint8_t cnt) {
   AqeResultCode rc = AqeResultCode::OK;
 
   // Fast path: single stepper -> normal startQueue() is sufficient
   if (cnt == 1) {
-    rc = steppers[0]->addQueueEntry(NULL, true);
+    rc = nonNullSteppers[0]->addQueueEntry(NULL, true);
     return rc;
   }
 

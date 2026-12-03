@@ -544,21 +544,12 @@ void fas_init_engine(FastAccelStepperEngine* engine, uint8_t cpu_core) {
   }
 }
 
-AqeResultCode FastAccelStepperEngine::synchronizedStart(
-    FastAccelStepper** const steppers, uint8_t cnt) {
-  AqeResultCode rc = AqeResultCode::OK;
+AqeResultCode FastAccelStepperEngine::_syncStart(
+    FastAccelStepper** const nonNullSteppers, uint8_t cnt) {
   fasDisableInterrupts();
-
-  // Phase 1: arm every not-yet-running stepper (no hardware trigger).
-  // Skip running queues; an empty queue must not abort the others.
+  // The generic wrapper already filtered out null, empty and running queues.
   for (uint8_t i = 0; i < cnt; i++) {
-    StepperQueue* q = steppers[i]->_queue();
-    if (q == nullptr || q->isRunning()) {
-      continue;
-    }
-    if (q->isQueueEmpty()) {
-      continue;  // matches generic contract: empty does not stop the others
-    }
+    StepperQueue* q = nonNullSteppers[i]->_queue();
     esp32_syncStart_arm(q);
   }
 
@@ -567,7 +558,7 @@ AqeResultCode FastAccelStepperEngine::synchronizedStart(
   esp32_sync_trigger_rmt();  // rmt_sync_reset() on the shared manager
 
   fasEnableInterrupts();
-  return rc;
+  return AqeResultCode::OK;
 }
 
 #ifdef SUPPORT_ESP32_I2S

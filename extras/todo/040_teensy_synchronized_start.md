@@ -35,5 +35,5 @@ section cannot make modules agree to better than the enable latency.
   the TMR ISRs, and the `synchronizedStart()` implementation.
 - i.MX RT QuadTimer reference and luni64/TeensyStep4 `TMR.h`.
 - [engine_synchronized_start.md](../doc/implemented/engine_synchronized_start.md)
-  — generic layer and the fallback behaviour contract (running steppers
-  skipped, empty queue does not stop the others).
+  — generic layer and the fallback behaviour contract (running queues
+  reject the call, empty queues are skipped).

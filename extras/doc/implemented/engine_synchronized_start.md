@@ -43,14 +43,15 @@ together.
   `SimPort`.
 - `FasNAxis::pump()` kick-off calls `_engine->synchronizedStart()` on the
   active queues, replacing the per-axis `addQueueEntry(NULL, true)` loop.
-- The implementation (one critical section around the per-stepper starts)
-  lives in the platform queue file of every build:
+- The engine wrapper (`FastAccelStepperEngine::synchronizedStart()`) does the
+  generic pre-check: a running queue rejects the whole call with
+  `ErrorQueueAlreadyRunning`, while unconnected steppers and empty queues are
+  skipped. The platform-specific start (one critical section around the
+  per-stepper starts) lives in the platform queue file of every build:
   `pd_avr/avr_queue.cpp`, `pd_esp32/esp32_queue.cpp`, `pd_pico/pico_queue.cpp`,
   `pd_sam/sam_queue.cpp`, `pd_samd/samd_queue.cpp`,
-  `pd_teensy/teensy_queue.cpp`, and the PC test world
-  (`extras/tests/pc_based/StepperISR_test.cpp`). A stepper already running is
-  skipped; an empty queue does not stop the others (see
-  `synchronizedStart()` doc).
+  `pd_teensy/teensy_queue.cpp`, and `src/pd_test/test_queue.cpp` for the PC
+  test world (see `synchronizedStart()` doc).
 - The NaxesAFAP example constructs the planner with the engine:
   `FasNAxis<NAXES_HW, NAXES_HORIZON> NaxesAFAP_planner(FasNAxisConfig{}, engine)`.
 
@@ -73,6 +74,6 @@ tracked one file per platform in `extras/todo/`:
 - `src/FasNAxis.h` — `pump()` kick-off, engine constructor argument.
 - `src/FastAccelStepperEngine.h` — `synchronizedStart()`.
 - `examples/NaxesAFAP/NaxesAFAP.ino` — planner constructed with the engine.
-- `extras/tests/pc_based/StepperISR_test.cpp` — PC implementation.
+- `src/pd_test/test_queue.cpp` — PC implementation.
 - `extras/tests/pc_based/naxis_sim_port.h` —
   `TestFastAccelStepperEngine`.

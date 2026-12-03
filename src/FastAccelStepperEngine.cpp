@@ -57,6 +57,37 @@ void FastAccelStepperEngine::setExternalCallForPin(
   _externalCallForPin = func;
 }
 
+AqeResultCode FastAccelStepperEngine::synchronizedStart(
+    FastAccelStepper** const steppersToStart, uint8_t cnt) {
+  // Pre-check: a running queue rejects the whole call. An unconnected stepper
+  // or an empty queue is skipped, as before.
+  FastAccelStepper* startable[MAX_STEPPER];
+  uint8_t startable_cnt = 0;
+  for (uint8_t i = 0; i < cnt; i++) {
+    FastAccelStepper* stepper = steppersToStart[i];
+    if (stepper == nullptr) {
+      continue;
+    }
+    StepperQueue* q = stepper->_queue();
+    if (q == nullptr) {
+      continue;
+    }
+    if (q->isRunning()) {
+      return AqeResultCode::ErrorQueueAlreadyRunning;
+    }
+    if (q->isQueueEmpty()) {
+      continue;
+    }
+    startable[startable_cnt++] = stepper;
+  }
+  if (startable_cnt == 0) {
+    return AqeResultCode::OK;
+  }
+
+  // Platform-specific: interrupts are disabled/enabled inside _syncStart().
+  return _syncStart(startable, startable_cnt);
+}
+
 bool FastAccelStepperEngine::isDirPinBusy(uint8_t dir_pin,
                                           uint8_t except_stepper) {
   for (uint8_t i = 0; i < MAX_STEPPER; i++) {

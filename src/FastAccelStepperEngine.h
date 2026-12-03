@@ -187,16 +187,27 @@ class FastAccelStepperEngine {
   // ### Synchronized start
   //
   // Starts the queues of the steppers in steppers[] in one engine operation,
-  // so their first command starts on one event. The implementation lives in
-  // the pd_*/pd_*.cpp file of the build, so the platform decides how.
-  // A stepper already running is skipped; an empty queue does not stop the
+  // so their first command starts on one event.  If any queue is already
+  // running, the call is rejected (no queue is started) and
+  // AqeResultCode::ErrorQueueAlreadyRunning is returned.
+  // An unconnected stepper or an empty queue is skipped and does not stop the
   // others.
-  // Returns AqeResultCode::OK or the first non-OK code of a per-stepper
-  // addQueueEntry(NULL, true) call.
-  AqeResultCode synchronizedStart(FastAccelStepper** const steppers,
+  //
+  // The generic pre-check is implemented here; the platform-specific start
+  // logic is delegated to _syncStart(), which each platform overrides by
+  // providing its own definition.
+  AqeResultCode synchronizedStart(FastAccelStepper** const steppersToStart,
                                   uint8_t cnt);
 
  private:
+  // Platform-specific synchronized start.  Called with interrupts enabled;
+  // the implementation disables and re-enables them around the start.  Returns
+  // AqeResultCode::OK or the first non-OK code of a per-stepper
+  // addQueueEntry(NULL, true) call.
+  // The parameter contains only steppers whose queue is non-null, non-empty
+  // and not running.
+  AqeResultCode _syncStart(FastAccelStepper** const nonNullSteppers,
+                           uint8_t cnt);
   bool isDirPinBusy(uint8_t dirPin, uint8_t except_stepper);
 
   uint8_t _stepper_cnt;

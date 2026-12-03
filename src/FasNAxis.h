@@ -326,9 +326,14 @@ class FasNAxis {
           }
         }
         AqeResultCode rc = _engine->synchronizedStart(active, n_active);
-        _kicked_off = (n_active > 0);
-        if (rc != AqeResultCode::OK) {
+        if (rc == AqeResultCode::ErrorQueueAlreadyRunning) {
+          // Nothing was started; retry on the next pump.
+          _kicked_off = false;
+        } else if (rc != AqeResultCode::OK) {
+          _kicked_off = false;
           _error = true;
+        } else {
+          _kicked_off = (n_active > 0);
         }
       }
     }
