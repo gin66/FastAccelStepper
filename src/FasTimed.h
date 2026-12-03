@@ -212,7 +212,9 @@ class FasTimed {
 
   // Prefill with start=false, then one engine synchronizedStart. A retryable
   // addQueueEntry stops this call; the held command is sent again on the
-  // next pump. An injected DIR pause the plan did not emit is Error.
+  // next pump. The kick waits until every participating queue has its first
+  // command, and a new plan waits while a queue from an earlier plan still
+  // runs. An injected DIR pause the plan did not emit is Error.
   TimedStatus pump() {
     for (uint8_t i = 0; i < NAXES; i++) {
       if (_s[i] != NULL && _s[i]->takeStopCause() != StepperStopCause::None) {
@@ -225,14 +227,34 @@ class FasTimed {
     if (_kicked && !any_waiting() && _count > 0 && any_queue_empty()) {
       _underrun = true;
     }
+    // A plan that has not been kicked must not feed a queue that is still
+    // running from an earlier plan: that command would extend the old queue
+    // and the axis would miss the synchronized start (RMT reports an empty
+    // queue while its buffer is still playing). Wait for every queue to stop;
+    // the chunks stay in the ring meanwhile.
+    if (!_kicked && (_count > 0 || any_waiting()) && any_queue_running()) {
+      return TimedStatus::Running;
+    }
     feed_loop();
-    if (!_error && !_kicked && any_queue_nonempty()) {
+    // Kick only once every participating queue holds its first command. A
+    // command still held for a retry would let the accepted queues start now
+    // and that axis start on its own on a later pump (#380).
+    if (!_error && !_kicked && !any_waiting() && any_queue_nonempty()) {
       Stepper* active[NAXES];
       uint8_t n_active = 0;
+      bool all_queued = true;
       for (uint8_t i = 0; i < NAXES; i++) {
-        if (_s[i] != NULL && !_s[i]->isQueueEmpty()) {
+        if (_s[i] == NULL) {
+          continue;
+        }
+        if (_s[i]->isQueueEmpty()) {
+          all_queued = false;  // a participant has not received its command
+        } else {
           active[n_active++] = _s[i];
         }
+      }
+      if (!all_queued) {
+        return TimedStatus::Running;
       }
       AqeResultCode rc = _engine->synchronizedStart(active, n_active);
       if (rc == AqeResultCode::ErrorQueueAlreadyRunning) {
@@ -536,6 +558,15 @@ class FasTimed {
     return false;
   }
 
+  bool any_queue_running() const {
+    for (uint8_t i = 0; i < NAXES; i++) {
+      if (_s[i] != NULL && _s[i]->isQueueRunning()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool all_have_room() const {
     for (uint8_t i = 0; i < NAXES; i++) {
       if (_s[i] != NULL && _s[i]->isQueueFull()) {
@@ -587,7 +618,11 @@ class FasTimed {
     for (uint8_t i = 0; i < NAXES; i++) {
       _ramp_p[i] = 0;
       _sign[i] = 0;
-      _count_up[i] = true;
+      // A timekeeping pause must repeat queue_end.count_up. Resetting every
+      // axis to up would make a leading dwell flip DIR, clear the pause count
+      // and turn the next same-direction step into an unplanned injected pause
+      // (#379).
+      _count_up[i] = (_s[i] != NULL) ? _s[i]->getCurrentDirection() : true;
       _held[i].waiting = false;
       // Drain any pending stop cause, so a re-sync is self-sufficient. Same
       // ordering trap as FasNAxis::clear_path(): clearing _fault without

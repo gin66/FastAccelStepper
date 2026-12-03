@@ -42,6 +42,7 @@ setDelayToDisable	KEYWORD2
 
 # FastAccelStepper - Position
 getCurrentPosition	KEYWORD2
+getCurrentDirection	KEYWORD2
 setCurrentPosition	KEYWORD2
 
 # FastAccelStepper - Status

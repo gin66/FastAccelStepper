@@ -387,6 +387,13 @@ moving.
 ```cpp
   void setCurrentPosition(int32_t new_pos);
 ```
+Direction of the last command accepted by the queue: true = count up.
+This is the value the DIR-change logic compares against, so a coordinated
+planner that re-syncs uses it for a timekeeping pause, which must repeat
+queue_end.count_up.
+```cpp
+  bool getCurrentDirection() const;
+```
 ## Stepper running status
 is true while the stepper is running or ramp generation is active
 ```cpp

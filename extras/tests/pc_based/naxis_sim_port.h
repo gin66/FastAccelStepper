@@ -51,7 +51,8 @@ class SimPort {
         dir_before_ticks_(0),
         dir_after_ticks_(0),
         force_extra_before_(0),
-        stop_cause_(StepperStopCause::None) {
+        stop_cause_(StepperStopCause::None),
+        pipeline_running_(false) {
     reset();
   }
 
@@ -69,6 +70,7 @@ class SimPort {
     fail_rc_ = AQE_OK;
     force_extra_before_ = 0;
     stop_cause_ = StepperStopCause::None;
+    pipeline_running_ = false;
   }
 
   // --- inject / driver hook configuration ---
@@ -111,6 +113,10 @@ class SimPort {
   // queue_end.count_up: the direction the last enqueued (or, for a reversing
   // step in inject mode, the last injected) command left the port in.
   bool queueEndCountUp() const { return queue_end_count_up_; }
+  // Duck-type alias for FastAccelStepper::getCurrentDirection(): FasTimed
+  // reads it after a re-sync so a leading timekeeping pause repeats
+  // queue_end.count_up.
+  bool getCurrentDirection() const { return queue_end_count_up_; }
   int32_t position() const { return position_; }
   // Duck-type alias for the real FastAccelStepper::getCurrentPosition(): the
   // FasNAxis feeder / syncFromSteppers() talks to every stepper through one
@@ -144,8 +150,19 @@ class SimPort {
   // (prefill) and is NOT an underrun.
   bool hasUnderrun() const { return kicked_off_ && isQueueEmpty(); }
   // Modelled from FastAccelStepper::isRunning(): a kick-off started the queue
-  // and it has not settled to a no-motion state.
-  bool isRunning() const { return kicked_off_; }
+  // and it still holds commands. The ideal port has no output pipeline, so a
+  // drained queue is not running. setPipelineRunning() models a driver (RMT)
+  // whose buffer still plays after the software queue reports empty.
+  bool isRunning() const {
+    return (kicked_off_ && !isQueueEmpty()) || pipeline_running_;
+  }
+  void setPipelineRunning(bool on) { pipeline_running_ = on; }
+  // Duck-type alias for FastAccelStepper::isQueueRunning(): the queue's own
+  // driver state, without the ramp generator. FasTimed uses it to hold a new
+  // plan until an earlier queue has fully stopped.
+  bool isQueueRunning() const {
+    return (kicked_off_ && !isQueueEmpty()) || pipeline_running_;
+  }
 
   // --- external stop modelling (extras/doc/engine_sources.md) ---
   // Duck-type alias for FastAccelStepper::takeStopCause(): FasNAxis polls this
@@ -162,6 +179,7 @@ class SimPort {
     kicked_off_ = false;
     read_idx_ = next_write_idx_;
     stop_cause_ = StepperStopCause::ForceStop;
+    pipeline_running_ = false;
     // The real queue's admission latch is set by forceStop(); the model has no
     // refusal path, so track it only so areCommandsSuspended() is meaningful.
     suspended_ = true;
@@ -367,6 +385,7 @@ class SimPort {
   uint16_t force_extra_before_;
   StepperStopCause stop_cause_;
   bool suspended_ = false;
+  bool pipeline_running_;
 #ifdef FAS_PHYSICAL_STEPPER_ENABLED
   PhysicalStepper* plant_ = NULL;  // opt-in rotordynamic coupling
 #endif

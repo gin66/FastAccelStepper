@@ -689,6 +689,9 @@ void FastAccelStepper::backwardStep(bool blocking) {
 int32_t FastAccelStepper::getCurrentPosition() const {
   return _queue()->getCurrentPosition();
 }
+bool FastAccelStepper::getCurrentDirection() const {
+  return _queue()->queue_end.count_up;
+}
 void FastAccelStepper::detachFromPin() { _queue()->disconnect(); }
 void FastAccelStepper::reAttachToPin() { _queue()->connect(); }
 

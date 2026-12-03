@@ -1,4 +1,7 @@
 pre-V2.1.0:
+- naxes: `FasTimed::pump()` no longer calls `synchronizedStart()` while a command is held for a retry, and waits for every participating queue to hold its first command before kicking off. A queue that returned a retryable code no longer starts on its own one pump later, out of sync with the others; a new plan also waits while a previous queue (RMT: empty but still playing) is running, instead of prefilling into it (#380)
+- naxes: `FasTimed::syncFromSteppers()` / `setCurrentPosition()` take each axis's direction from its queue (`getCurrentDirection()`) instead of resetting it to up. A leading timekeeping pause after a down move no longer flips DIR, and the next down step no longer fails with `DirChangePauseInjected` (#379)
+- API: `FastAccelStepper::getCurrentDirection()` returns the direction of the last command in the queue (`queue_end.count_up`), so a coordinated planner can keep a timekeeping pause in the queue's direction
 - API: `FastAccelStepperEngine::synchronizedStart()` now rejects the call and starts no queue if any listed queue is already running, returning `AQE_ERROR_QUEUE_ALREADY_RUNNING`. Previously a running stepper was skipped and the remaining queues were started. Unconnected steppers and empty queues are still skipped. `FasNAxis::pump()` and `FasTimed::pump()` treat the rejection as "not kicked off" and retry on the next pump (#377, PR #378)
 
 2.0.2:

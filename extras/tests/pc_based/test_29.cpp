@@ -388,6 +388,92 @@ static void t_retry() {
   test(plan.pump() == TimedStatus::Idle, "retry settles");
 }
 
+// A retry on one axis must not let the accepted axes start on their own: the
+// kick waits until every participating queue holds its first command (#380).
+static void t_retry_holds_kick() {
+  SimPort x(500, 64);
+  SimPort y(500, 64);
+  x.setAcceleration(1000000);
+  y.setAcceleration(1000000);
+  FasTimed<2, 4, SimPort, TestFastAccelStepperEngine> plan(g_engine);
+  plan.addAxis(0, &x);
+  plan.addAxis(1, &y);
+  plan.syncFromSteppers();
+
+  int16_t d[2] = {2, 2};
+  expect_add(plan.addDelta(d, 16000), TimedAdd::Ok, "hold chunk");
+  y.failNext(AQE_DEVICE_NOT_READY);
+  test(plan.pump() == TimedStatus::Running, "hold pump");
+  test(x.queueEntries() == 1 && y.queueEntries() == 0, "one axis held");
+  test(!x.isRunning() && !y.isRunning(), "no partial kick");
+
+  test(plan.pump() == TimedStatus::Running, "hold retry pump");
+  test(x.isRunning() && y.isRunning(), "both kicked together");
+  test(x.queueEntries() == 1 && y.queueEntries() == 1, "one each queued");
+  x.drain();
+  y.drain();
+  test(plan.pump() == TimedStatus::Idle, "hold settles");
+}
+
+// A pipelined driver (RMT) can report an empty queue while its buffer still
+// plays. A new plan must wait before prefill, or that axis is absent from the
+// synchronized start (#380).
+static void t_next_plan_waits_for_running() {
+  SimPort x(500, 64);
+  x.setAcceleration(1000000);
+  FasTimed<1, 4, SimPort, TestFastAccelStepperEngine> plan(g_engine);
+  plan.addAxis(0, &x);
+  plan.syncFromSteppers();
+
+  int16_t d = 2;
+  expect_add(plan.addDelta(&d, 16000), TimedAdd::Ok, "wait setup");
+  test(plan.pump() == TimedStatus::Running, "wait setup kicks");
+  x.drain();
+  test(plan.pump() == TimedStatus::Idle, "wait setup settles");
+
+  plan.syncFromSteppers();
+  x.setPipelineRunning(true);
+  expect_add(plan.addDelta(&d, 16000), TimedAdd::Ok, "wait next plan");
+  test(plan.pump() == TimedStatus::Running, "wait pump while playing");
+  test(x.queueEntries() == 0, "no prefill into a playing driver");
+  x.setPipelineRunning(false);
+  test(plan.pump() == TimedStatus::Running, "wait pump after stop");
+  test(x.queueEntries() == 1, "prefill after the pipeline stops");
+  x.drain();
+  test(plan.pump() == TimedStatus::Idle, "wait settles");
+}
+
+// A timekeeping pause repeats queue_end.count_up. A queue that last stepped
+// down must not be reset to up on sync: the dwell would flip DIR, clear the
+// pause count and make the next down step an injected pause (#379).
+static void t_sync_keeps_direction() {
+  SimPort x(500, 64);
+  x.setAcceleration(1000000);
+  FasTimed<1, 4, SimPort, TestFastAccelStepperEngine> plan(g_engine);
+  plan.addAxis(0, &x);
+  plan.syncFromSteppers();
+
+  int16_t down = -2;
+  expect_add(plan.addDelta(&down, 16000), TimedAdd::Ok, "down setup");
+  test(plan.pump() == TimedStatus::Running, "down setup kicks");
+  x.drain();
+  test(plan.pump() == TimedStatus::Idle, "down setup settles");
+  test(!x.queueEndCountUp(), "queue faces down after the move");
+
+  x.setInjectMode(SimPort::InjectDirPauses);
+  plan.syncFromSteppers();
+  int16_t z = 0;
+  expect_add(plan.addDelta(&z, 3200), TimedAdd::Ok, "sync dwell");
+  expect_add(plan.addDelta(&down, 16000), TimedAdd::Ok, "sync down");
+  test(plan.pump() == TimedStatus::Running, "sync keeps the down DIR");
+  CmdSeen c[4];
+  int n = drain_cmds(&x, c, 4);
+  test(n == 2, "dwell and step");
+  test(c[0].steps == 0 && !c[0].count_up, "dwell repeats the queue DIR");
+  test(c[1].steps == 2 && !c[1].count_up, "down step after the dwell");
+  test(plan.pump() == TimedStatus::Idle, "sync down settles");
+}
+
 // Queue shorter than the plan: draining it dry while chunks remain is
 // Underrun, and the following pumps still deliver the rest.
 static void t_underrun() {
@@ -803,6 +889,9 @@ int main() {
   t_too_fast_and_accel();
   t_reversal_and_dwell();
   t_retry();
+  t_retry_holds_kick();
+  t_next_plan_waits_for_running();
+  t_sync_keeps_direction();
   t_underrun();
   t_horizon();
   t_stop_and_inject();
