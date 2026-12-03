@@ -142,12 +142,6 @@ environments:
     board: esp32-c6-devkitm-1
     board_build_f_cpu: 160000000L
 
-  esp32p4:
-    template: esp32_arduino
-    platform: https://github.com/pioarduino/platform-espressif32/releases/download/55.03.312/platform-espressif32.zip
-    board: esp32-p4-evboard
-    build_src_flags_extra: ["-Wno-error=missing-field-initializers"]
-
   nanoatmega328:
     template: avr
     board: nanoatmega328
@@ -371,7 +365,6 @@ workflows:
         exclude_versions: ["6.8.0"]
       - versioned_groups: esp32s3
         exclude_versions: ["6.8.0"]
-      - esp32p4
       - nanoatmega328
       - atmega2560
       - atmega32u4
