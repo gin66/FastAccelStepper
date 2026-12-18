@@ -45,8 +45,24 @@
 //
 //==========================================================================
 #elif defined(__AVR_ATmega2560__)
+#if defined(FAS_AVR_ANY_PIN) && defined(FAS_TIMER_MODULE2)
+// Any-pin mode on two timers: three compare channels each, or fewer on the
+// second timer with FAS_ANY_PIN_QUEUES (4 or 5), which leaves its last
+// channels to the application.
+#if defined(FAS_ANY_PIN_QUEUES)
+#if FAS_ANY_PIN_QUEUES < 4 || FAS_ANY_PIN_QUEUES > 6
+#error "FAS_ANY_PIN_QUEUES must be 4, 5 or 6 with FAS_TIMER_MODULE2"
+#endif
+#define MAX_STEPPER FAS_ANY_PIN_QUEUES
+#define NUM_QUEUES FAS_ANY_PIN_QUEUES
+#else
+#define MAX_STEPPER 6
+#define NUM_QUEUES 6
+#endif
+#else
 #define MAX_STEPPER 3
 #define NUM_QUEUES 3
+#endif
 //==========================================================================
 //
 // AVR derivative ATmega 32U4
@@ -62,6 +78,16 @@
 //==========================================================================
 #else
 #error "Unsupported AVR derivative"
+#endif
+
+#if defined(FAS_AVR_ANY_PIN) && !defined(__AVR_ATmega2560__)
+#error "FAS_AVR_ANY_PIN is only implemented for the ATmega2560"
+#endif
+#if defined(FAS_TIMER_MODULE2) && !defined(FAS_AVR_ANY_PIN)
+#error "FAS_TIMER_MODULE2 needs FAS_AVR_ANY_PIN"
+#endif
+#if defined(FAS_ANY_PIN_QUEUES) && !defined(FAS_TIMER_MODULE2)
+#error "FAS_ANY_PIN_QUEUES needs FAS_TIMER_MODULE2"
 #endif
 
 #endif /* PD_AVR_CONFIG_H */

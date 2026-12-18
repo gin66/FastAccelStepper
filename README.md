@@ -33,7 +33,7 @@ For memory footprint information across supported architectures, see the
 |----------|--------------------------|----------|-----------------|-----|
 | AVR ATmega 168/328 | 50 | 1-2 | 16 | [avr.md](extras/doc/platforms/avr.md) |
 | AVR ATmega32u4 | 50 | 3 | 16 | [avr.md](extras/doc/platforms/avr.md) |
-| AVR ATmega2560 | 50 | 3 | 16 | [avr.md](extras/doc/platforms/avr.md) |
+| AVR ATmega2560 | 50 | 3, any-pin mode up to 6 | 16 | [avr.md](extras/doc/platforms/avr.md) |
 | ESP32 (IDF 4.x) | 200 | 14 (6 MCPWM/PCNT + 8 RMT) | 32 | [esp32.md](extras/doc/platforms/esp32.md) |
 | ESP32 (IDF 5.3+) | 200 [1] | 14 (6 MCPWM/PCNT + 8 RMT) + 32 I2S * | 32 | [esp32.md](extras/doc/platforms/esp32.md) |
 | ESP32-S2 | 200 [1] | 4 RMT + 32 I2S * | 32 | [esp32.md](extras/doc/platforms/esp32.md) |

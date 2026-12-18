@@ -1,7 +1,8 @@
 #ifndef PD_AVR_TIMER_H
 #define PD_AVR_TIMER_H
-// Timer register helpers and the simavr ISR time markers of the AVR queue
-// implementation (avr_queue.cpp).
+// Timer register helpers and the simavr ISR time markers, shared by the
+// fixed-pin mode (avr_queue.cpp) and the any-pin mode
+// (avr_queue_any_pin.cpp).
 //
 // T is the timer module number 1, 3, 4 or 5; X is the channel A, B or C.
 

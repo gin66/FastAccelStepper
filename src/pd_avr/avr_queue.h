@@ -51,9 +51,27 @@ class StepperQueue : public StepperQueueBase {
   volatile uint8_t* _dirTogglePinPort;
   uint8_t _dirTogglePinMask;
 
+#if defined(FAS_AVR_ANY_PIN)
+  // Any-pin mode: the compare interrupt makes the step pulse on a GPIO.
+  // _stepArmed says whether the next compare event is a step (the
+  // equivalent of the fixed-pin mode's "output one" compare setting).
+  volatile bool _stepArmed;
+  volatile uint8_t* _stepPinToggle;  // PINx: writing the mask toggles
+  uint8_t _stepPinMask;
+  volatile uint16_t* _ocr;   // this queue's output compare register
+  volatile uint16_t* _tcnt;  // and its timer's counter
+  volatile uint8_t* _timsk;  // interrupt mask register of that timer
+  volatile uint8_t* _tifr;   // interrupt flag register of that timer
+  uint8_t _compareMask;      // OCIEnX, which is also OCFnX
+#endif
+
   inline void _pd_initVars() {
     _dirPinPort = NULL;
     _dirTogglePinPort = NULL;
+#if defined(FAS_AVR_ANY_PIN)
+    _stepArmed = false;
+    _stepPinToggle = NULL;
+#endif
   }
 
   void setDirPin(uint8_t dir_pin, bool _dirHighCountsUp) {
@@ -73,6 +91,23 @@ class StepperQueue : public StepperQueueBase {
   static int8_t queueNumForStepPin(uint8_t step_pin);
 };
 
+#if defined(FAS_AVR_ANY_PIN)
+// In any-pin mode the compare interrupts toggle direction pins (the
+// toggle_dir of a queue entry) through PINx; a port read-modify-write here
+// would undo a toggle that lands in between, so it is done with interrupts
+// off.  (Step pulses cannot be lost this way: each one goes up and down
+// within one interrupt.)
+#define SET_DIRECTION_PIN_STATE(q, high)        \
+  do {                                          \
+    fasDisableInterrupts();                     \
+    if (high) {                                 \
+      *((q)->_dirPinPort) |= (q)->_dirPinMask;  \
+    } else {                                    \
+      *((q)->_dirPinPort) &= ~(q)->_dirPinMask; \
+    }                                           \
+    fasEnableInterrupts();                      \
+  } while (0)
+#else
 #define SET_DIRECTION_PIN_STATE(q, high)        \
   do {                                          \
     if (high) {                                 \
@@ -81,6 +116,7 @@ class StepperQueue : public StepperQueueBase {
       *((q)->_dirPinPort) &= ~(q)->_dirPinMask; \
     }                                           \
   } while (0)
+#endif
 
 #define SET_ENABLE_PIN_STATE(q, pin, high) \
   digitalWrite((pin), (high) ? HIGH : LOW)

@@ -39,6 +39,9 @@
 // this is needed to give the background task isr access to engine
 static FastAccelStepperEngine* fas_engine = NULL;
 
+#if !defined(FAS_AVR_ANY_PIN)
+// Fixed-pin mode: the timer's compare unit drives the OC pin.  The any-pin
+// mode (FAS_AVR_ANY_PIN) is in avr_queue_any_pin.cpp.
 #define AVR_INIT(T, CHANNEL)                       \
   {                                                \
     /* Disconnect stepper on next compare event */ \
@@ -152,6 +155,8 @@ AVR_STEPPER_ISR_GEN(FAS_TIMER_MODULE, B)
 AVR_STEPPER_ISR_GEN(FAS_TIMER_MODULE, C)
 #endif
 
+#endif  // !FAS_AVR_ANY_PIN
+
 // this is for cyclic task
 #define AVR_CYCLIC_ISR(T)                          \
   ISR(TIMER##T##_OVF_vect) {                       \
@@ -177,6 +182,7 @@ AVR_STEPPER_ISR_GEN(FAS_TIMER_MODULE, C)
 #define AVR_CYCLIC_ISR_GEN(T) AVR_CYCLIC_ISR(T)
 AVR_CYCLIC_ISR_GEN(FAS_TIMER_MODULE)
 
+#if !defined(FAS_AVR_ANY_PIN)
 #define GET_ENTRY_PTR(T, CHANNEL)    \
   rp = fas_queue_##CHANNEL.read_idx; \
   e = &fas_queue_##CHANNEL.entry[rp & QUEUE_LEN_MASK];
@@ -253,9 +259,12 @@ void StepperQueue::forceStop() {
   // empty the queue
   read_idx = next_write_idx;
 }
+#endif  // !FAS_AVR_ANY_PIN
+
 void StepperQueue::connect() {}
 void StepperQueue::disconnect() {}
 
+#if !defined(FAS_AVR_ANY_PIN)
 int8_t StepperQueue::queueNumForStepPin(uint8_t step_pin) {
   if (step_pin == stepPinStepperA) {
     return 0;
@@ -270,6 +279,8 @@ int8_t StepperQueue::queueNumForStepPin(uint8_t step_pin) {
 #endif
   return -1;
 }
+#endif  // !FAS_AVR_ANY_PIN
+
 void StepperQueue::adjustSpeedToStepperCount(uint8_t steppers) {
   //   commit 9577e9bfd4b9a6cf1ad830901c00c8b129a62aee fails
   //   test_sd_04_timing_2560 as timer 3 reaches 40us.
@@ -285,8 +296,17 @@ void StepperQueue::adjustSpeedToStepperCount(uint8_t steppers) {
   } else {
     max_speed_in_ticks = TICKS_PER_S / 20000;
   }
+#if defined(FAS_AVR_ANY_PIN)
+  // Four to six any-pin steppers share the CPU between more compare
+  // interrupts: 10 kHz each keeps the worst step lateness well under one
+  // step period (test_sd_04_timing_2560anypin6).
+  if (steppers > 3) {
+    max_speed_in_ticks = TICKS_PER_S / 10000;
+  }
+#endif
 }
 
+#if !defined(FAS_AVR_ANY_PIN)
 static uint8_t stepper_allocated_mask = 0;
 
 StepperQueue* StepperQueue::tryAllocateQueue(FastAccelStepperEngine* engine,
@@ -441,6 +461,8 @@ AqeResultCode FastAccelStepperEngine::_syncStart(
   return rc;
 }
 #endif  // stepPinStepperC
+
+#endif  // !FAS_AVR_ANY_PIN
 
 void fas_init_engine(FastAccelStepperEngine* engine) { fas_engine = engine; }
 #endif
