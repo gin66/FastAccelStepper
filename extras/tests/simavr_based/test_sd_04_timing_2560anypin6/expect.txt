@@ -1,0 +1,56 @@
+    DirA:        0*L->H,        0*H->L
+    DirB:        1*L->H,        0*H->L
+    DirC:        0*L->H,        0*H->L
+    DirD:        1*L->H,        0*H->L
+    DirE:        1*L->H,        0*H->L
+    DirF:        1*L->H,        0*H->L
+ EnableA:        1*L->H,        1*H->L
+ EnableB:        2*L->H,        1*H->L
+ EnableC:        2*L->H,        1*H->L
+ EnableD:        2*L->H,        1*H->L
+ EnableE:        2*L->H,        1*H->L
+ EnableF:        2*L->H,        1*H->L
+   StepA:    20000*L->H,    20000*H->L, Max High=2us Total High=45663us~~0/0/1/3000
+   StepB:    20000*L->H,    20000*H->L, Max High=2us Total High=45682us~~0/0/1/3000
+   StepC:    20000*L->H,    20000*H->L, Max High=2us Total High=45699us~~0/0/1/3000
+   StepD:    20000*L->H,    20000*H->L, Max High=2us Total High=45712us~~0/0/1/3000
+   StepE:    20000*L->H,    20000*H->L, Max High=2us Total High=45724us~~0/0/1/3000
+   StepF:    20000*L->H,    20000*H->L, Max High=2us Total High=45734us~~0/0/1/3000
+Position[A]=20000
+
+Position[B]=20000
+
+Position[C]=20000
+
+Position[D]=20000
+
+Position[E]=20000
+
+Position[F]=20000
+
+Time in EnableA  max=245806 us, total=245806 us~~5000/5000
+
+Time in EnableB  max=262292 us, total=262292 us~~5000/5000
+
+Time in EnableC  max=270574 us, total=270574 us~~5000/5000
+
+Time in EnableD  max=282824 us, total=282824 us~~5000/5000
+
+Time in EnableE  max=295565 us, total=295565 us~~5000/5000
+
+Time in EnableF  max=308007 us, total=308007 us~~5000/5000
+
+Time in FillISR  max=7359 us, total=2050535 us~~41000/41000
+
+Time in StepA  max=2 us, total=45663 us~~1/3000
+
+Time in StepB  max=2 us, total=45682 us~~1/3000
+
+Time in StepC  max=2 us, total=45699 us~~1/3000
+
+Time in StepD  max=2 us, total=45712 us~~1/3000
+
+Time in StepE  max=2 us, total=45724 us~~1/3000
+
+Time in StepF  max=2 us, total=45734 us~~1/3000
+

@@ -1,0 +1,24 @@
+    DirA:        0*L->H,        0*H->L
+    DirB:        1*L->H,        0*H->L
+    DirC:        0*L->H,        0*H->L
+    DirD:        1*L->H,        0*H->L
+    DirE:        1*L->H,        0*H->L
+    DirF:        0*L->H,        0*H->L
+ EnableA:        1*L->H,        0*H->L
+ EnableB:        1*L->H,        0*H->L
+ EnableC:        1*L->H,        0*H->L
+ EnableD:        1*L->H,        0*H->L
+ EnableE:        2*L->H,        1*H->L
+ EnableF:        0*L->H,        0*H->L
+   StepA:        0*L->H,        0*H->L, Max High=0us Total High=0us
+   StepB:        0*L->H,        0*H->L, Max High=0us Total High=0us
+   StepC:        0*L->H,        0*H->L, Max High=0us Total High=0us
+   StepD:        0*L->H,        0*H->L, Max High=0us Total High=0us
+   StepE:     3200*L->H,     3200*H->L, Max High=2us Total High=6671us
+   StepF:        0*L->H,        0*H->L, Max High=0us Total High=0us
+Position[E]=3200
+
+Time in EnableE  max=240916 us, total=240916 us
+
+Time in StepE  max=2 us, total=6671 us
+
