@@ -104,10 +104,10 @@ END {
 		    print(info) >"result.txt"
 	    }
 	}
-	channels["A"]=1
-	channels["B"]=1
-	channels["C"]=1
-	for (ch in channels) {
+	# Channels D to F exist with six steppers (any-pin mode on two timers)
+	nch = split("A B C D E F", channels, " ")
+	for (i = 1; i <= nch; i++) {
+		ch = channels[i]
 		if (ch in position) {
 			info = sprintf("Position[%s]=%d\n",ch,position[ch])
 			if(!SILENCE) print(info)

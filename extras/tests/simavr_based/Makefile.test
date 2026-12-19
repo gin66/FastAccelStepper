@@ -15,6 +15,8 @@ SRC=$(shell find ../../../src -type f) $(wildcard src/*)
 #		atmega2560_timer3
 #		atmega2560_timer4
 #		atmega2560_timer5
+#		atmega2560_anypin	any-pin mode, timer 4
+#		atmega2560_anypin6	any-pin mode, timers 4 and 5, six steppers
 #
 
 DUT=$(shell gawk '/env:/{print(substr($$1,6,length($$1)-6))}' platformio.ini)
@@ -46,6 +48,24 @@ DEVICE=atmega2560
 TRACES+=-at StepA=trace@0x10b/0x08 #OC5A PL3 46 ATMega2560
 TRACES+=-at StepB=trace@0x10b/0x10 #OC5B PL4 45 ATMega2560
 TRACES+=-at StepC=trace@0x10b/0x20 #OC5C PL5 44 ATMega2560
+
+# Any-pin mode: the steps are on plain port pins (StepperPins_avr.h)
+else ifeq ($(DUT),$(filter $(DUT),atmega2560_anypin atmega2560_anypin6))
+DEVICE=atmega2560
+TRACES+=-at StepA=trace@0x031/0x01 #PF0 A0 ATMega2560
+TRACES+=-at StepB=trace@0x031/0x40 #PF6 A6 ATMega2560
+TRACES+=-at StepC=trace@0x022/0x10 #PA4 26 ATMega2560
+ifeq ($(DUT),atmega2560_anypin6)
+TRACES+=-at StepD=trace@0x028/0x02   #PC1 36 ATMega2560
+TRACES+=-at StepE=trace@0x022/0x01   #PA0 22 ATMega2560
+TRACES+=-at StepF=trace@0x028/0x01   #PC0 37 ATMega2560
+TRACES+=-at DirD=trace@0x028/0x08    #PC3 34 ATMega2560
+TRACES+=-at DirE=trace@0x022/0x02    #PA1 23 ATMega2560
+TRACES+=-at DirF=trace@0x028/0x10    #PC4 33 ATMega2560
+TRACES+=-at EnableD=trace@0x028/0x80 #PC7 30 ATMega2560
+TRACES+=-at EnableE=trace@0x028/0x40 #PC6 31 ATMega2560
+TRACES+=-at EnableF=trace@0x028/0x20 #PC5 32 ATMega2560
+endif
 
 else ifeq ($(DUT),atmega168)
 DEVICE=atmega168

@@ -62,6 +62,60 @@ sketch.ino
 This allows to change the timer to other triples: 11/12/13 Timer 1, 5/2/3
 Timer 3 or 46/45/44 Timer 5 with the `FAS_TIMER_MODULE` setting.
 
+## Any-pin mode (ATmega2560)
+
+On boards whose step pins are plain port pins and not timer outputs
+(RAMPS-style boards such as the RAMPS 1.4 or the MKS Gen L), the any-pin mode
+lets a stepper step on any digital pin. The timer's compare unit only raises
+an interrupt, and the interrupt makes the step pulse on the pin. The ramp
+generator and the queues are the same as in the default mode.
+
+The mode is selected with compiler flags, for platformio under `build_flags`:
+
+```
+build_flags = -DFAS_AVR_ANY_PIN -DFAS_TIMER_MODULE=4
+```
+
+| Flag | Meaning |
+|------|---------|
+| `FAS_AVR_ANY_PIN` | any-pin mode; three steppers on the compare channels A, B and C of `FAS_TIMER_MODULE` |
+| `FAS_TIMER_MODULE2=n` | optional second timer (1, 3, 4 or 5, not `FAS_TIMER_MODULE`): six steppers |
+| `FAS_ANY_PIN_QUEUES=4` or `5` | with `FAS_TIMER_MODULE2`: only four or five steppers; the second timer's channel C (and B for four) stay with the application |
+
+These must be compiler flags: a `#define` in the sketch does not reach the
+library's own source files, which then build the default mode, and
+`stepperConnectToPin()` returns `NULL` for a pin that is not a timer output.
+In the Arduino IDE there is no per-project way to add a compiler flag (see
+[issue #376](https://github.com/gin66/FastAccelStepper/issues/376)).
+
+The steppers get the compare channels in the order they are connected:
+A, B, C of `FAS_TIMER_MODULE`, then A, B, C of `FAS_TIMER_MODULE2`. The AVR
+serves pending interrupts in vector order, so the first stepper connected has
+the highest priority.
+
+* Step rate: 50000 steps/s for one stepper, 37000 for two, 20000 for three
+  and 10000 each for four to six steppers.
+* Step pulse: high for about 2 us (the interrupt's first instructions). This
+  covers the A4988 (1 us) and the TMC2208 (0.1 us); the DRV8825 asks for
+  1.9 us, which is close.
+* A step is late by the time the CPU needs to enter its interrupt (other
+  interrupts, code with interrupts off).
+* `synchronizedStart()` arms all queues together, but their step
+  interrupts run one after another: the first steps come within a few
+  microseconds, not at the same instant as in the default mode.
+* A compare event that was missed entirely is moved to just ahead of the
+  counter: the step comes late instead of one timer period (4 ms) later.
+
+Timers shared with the application: the timers stay in normal mode with
+prescaler 1 and must not be reconfigured. On a timer the library uses, the
+application may use the channels the library does not own
+(`FAS_ANY_PIN_QUEUES`): it must write their 16-bit registers (`OCRnx`) and
+change `TIMSKn` and `TCCRnA` with interrupts off, because the library's
+interrupts use the timer's shared 16-bit `TEMP` register and the same
+mask and control registers. The library's interrupt vectors of those timers
+cannot be used for anything else: with `FAS_TIMER_MODULE2=5` the Arduino
+`Servo` library, which takes timer 5 first on the ATmega2560, does not link.
+
 ## Implementation
 
 ### ATmega168/328 and ATmega32u4
