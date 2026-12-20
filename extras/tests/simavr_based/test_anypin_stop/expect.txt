@@ -1,0 +1,34 @@
+    DirA:        6*L->H,        7*H->L~~2
+    DirB:        7*L->H,        7*H->L~~2
+    DirC:        6*L->H,        7*H->L~~2
+ EnableA:        7*L->H,        6*H->L~~2
+ EnableB:        7*L->H,        6*H->L~~2
+ EnableC:        6*L->H,        5*H->L~~2
+   StepA:    34580*L->H,    34580*H->L, Max High=2us Total High=79215us~~500/500/0/1500
+   StepB:    35064*L->H,    35064*H->L, Max High=2us Total High=80326us~~500/500/0/1500
+   StepC:    35240*L->H,    35240*H->L, Max High=2us Total High=80767us~~500/500/0/1500
+Position[A]=0
+
+Position[B]=0
+
+Position[C]=0
+
+Time in DirA  max=684032 us, total=1986615 us
+
+Time in DirB  max=684047 us, total=2064136 us
+
+Time in DirC  max=684052 us, total=1762420 us
+
+Time in EnableA  max=474290 us, total=899137 us
+
+Time in EnableB  max=443511 us, total=1016419 us
+
+Time in EnableC  max=433042 us, total=1031401 us
+
+Time in FillISR  max=5624 us, total=1061915 us
+
+Time in StepA  max=2 us, total=79215 us
+
+Time in StepB  max=2 us, total=80326 us
+
+Time in StepC  max=2 us, total=80767 us

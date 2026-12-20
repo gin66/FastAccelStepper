@@ -453,7 +453,8 @@ class FastAccelStepper {
   void forceStop();
 
   // abruptly stop the running stepper without deceleration.
-  // This can be called from an interrupt !
+  // This can be called from an interrupt ! Not so on AVR in any-pin mode
+  // (FAS_AVR_ANY_PIN), see extras/doc/platforms/avr.md.
   //
   // No further step will be issued. As this is aborting all commands in the
   // queue, the actual stop position is lost (recovering this position cannot be

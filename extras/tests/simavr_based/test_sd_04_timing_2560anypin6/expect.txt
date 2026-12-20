@@ -40,7 +40,7 @@ Time in EnableE  max=295565 us, total=295565 us~~5000/5000
 
 Time in EnableF  max=308007 us, total=308007 us~~5000/5000
 
-Time in FillISR  max=7359 us, total=2050535 us~~41000/41000
+Time in FillISR  max=10432 us, total=1867908 us~~41000/41000
 
 Time in StepA  max=2 us, total=45663 us~~1/3000
 

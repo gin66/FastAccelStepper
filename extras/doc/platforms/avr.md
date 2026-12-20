@@ -91,7 +91,9 @@ In the Arduino IDE there is no per-project way to add a compiler flag (see
 The steppers get the compare channels in the order they are connected:
 A, B, C of `FAS_TIMER_MODULE`, then A, B, C of `FAS_TIMER_MODULE2`. The AVR
 serves pending interrupts in vector order, so the first stepper connected has
-the highest priority.
+the highest priority. This applies to pending interrupts and step pulses: a
+later stepper's interrupt can still come in during an earlier stepper's
+queue update (see below).
 
 * Step rate: 50000 steps/s for one stepper, 37000 for two, 20000 for three
   and 10000 each for four to six steppers.
@@ -105,6 +107,25 @@ the highest priority.
   microseconds, not at the same instant as in the default mode.
 * A compare event that was missed entirely is moved to just ahead of the
   counter: the step comes late instead of one timer period (4 ms) later.
+* After the step pulse, the interrupt's queue update at the end of a queue
+  entry runs with interrupts enabled (up to 13 us in the simavr tests).
+  The other step interrupts and the application's interrupts can come in
+  meanwhile; only the queue fill is held off. The interrupts may nest up
+  to six deep. Each level that is in a queue update takes 23 bytes of
+  stack, and the innermost step on top of them 9 more: about 150 bytes
+  for six steppers, more if the compiler makes the queue update push
+  registers, plus the queue fill's frame and the application's interrupt
+  handlers.
+* An application interrupt handler must stay well below one timer period
+  (4 ms): one that runs longer during a queue update can let the same
+  compare channel match again before its interrupt has returned.
+
+From an interrupt handler in any-pin mode, `stopMove()` and `forceStop()`
+can still be called: they only set flags. Do not call
+`forceStopAndNewPosition()`, or anything that adds commands to the queue
+(`move()`, `moveTo()`, `runForward()`, `addQueueEntry()` and the like), from
+an interrupt handler: it could run in the middle of a step interrupt's queue
+update of the same stepper, which then writes back a stale queue position.
 
 Timers shared with the application: the timers stay in normal mode with
 prescaler 1 and must not be reconfigured. On a timer the library uses, the

@@ -58,6 +58,13 @@
     }                                                        \
   }
 
+// The queue fill's interrupt mask register (the overflow of
+// FAS_TIMER_MODULE, AVR_CYCLIC_ISR in avr_queue.cpp).  TOIEn is bit 0 on
+// every timer, so _BV(TOIE1) is the bit for any of them.
+#define ANY_PIN_TIMSK_(T) TIMSK##T
+#define ANY_PIN_TIMSK(T) ANY_PIN_TIMSK_(T)
+#define ANY_PIN_FILL_TIMSK ANY_PIN_TIMSK(FAS_TIMER_MODULE)
+
 // The queue update after a compare event, for every case the assembly path
 // in ANY_PIN_ISR does not handle itself; the step pulse, if any, has already
 // been made.  It is inlined with a constant queue, so every queue field is
@@ -68,8 +75,11 @@ static inline __attribute__((always_inline)) uint16_t any_pin_isr_body(
   uint8_t rp = q.read_idx;
   const uint8_t wp = q.next_write_idx;
   if (rp == wp) {
-    // queue is empty: stop
+    // queue is empty: stop.  The other compare interrupts of this timer can
+    // come in here (see ANY_PIN_ISR) and change the same mask register.
+    fasDisableInterrupts();
     timsk &= ~compare_mask;
+    fasEnableInterrupts();
     q._stepArmed = false;
     q._isRunning = false;
     q._noMoreCommands = false;
@@ -111,7 +121,9 @@ static inline __attribute__((always_inline)) uint16_t any_pin_isr_body(
 }
 
 // The simavr ISR time markers (avr_timer.h) as instructions that leave
-// SREG and every register alone.
+// SREG and every register alone. With more than one stepper a nested step
+// interrupt's cbi ends the outer one's marker early, so the StepISR times
+// are only exact in single-stepper tests.
 #if defined(SIMAVR_TIME_MEASUREMENT)
 #define ANY_PIN_ENTER_ASM "sbi %[portb], 3\n\t"
 #define ANY_PIN_EXIT_ASM "cbi %[portb], 3\n\t"
@@ -126,7 +138,11 @@ static inline __attribute__((always_inline)) uint16_t any_pin_isr_body(
 //   pulse up, entry = queue entry at read_idx, entry->steps--, pulse down,
 //   and ANY_PIN_NEXT_COMPARE.
 // Every other case lowers the pulse if it raised it and calls the C body
-// (with the pulse already made), saving the registers a call needs.
+// (with the pulse already made), saving the registers a call needs.  The
+// C body runs with interrupts enabled, so the other step interrupts and
+// the application's interrupts are not held up by it; only the queue fill
+// (the timer's overflow interrupt) is masked meanwhile, as it works on the
+// same queues.  The compare update after it runs with interrupts off.
 // Queue entry layout used here: steps at offset 0, ticks at offset 2.
 // The interrupt is naked; its extended asm takes only constant operands
 // (addresses and numbers), so the compiler needs no registers or frame for
@@ -134,9 +150,12 @@ static inline __attribute__((always_inline)) uint16_t any_pin_isr_body(
 #define ANY_PIN_ISR(T, CHANNEL, Q)                                            \
   extern "C" void fas_any_pin_slow_##T##CHANNEL(void)                         \
       __attribute__((used, noinline));                                        \
+  /* Called with interrupts enabled; returns with them disabled. */           \
   void fas_any_pin_slow_##T##CHANNEL(void) {                                  \
     const uint16_t ticks =                                                    \
         any_pin_isr_body(fas_queue[Q], TIMSK##T, _BV(OCIE##T##CHANNEL));      \
+    /* the 16-bit compare update uses the timer's shared TEMP byte */         \
+    cli();                                                                    \
     if (ticks) {                                                              \
       ANY_PIN_NEXT_COMPARE(T, CHANNEL, ticks);                                \
     }                                                                         \
@@ -246,7 +265,20 @@ static inline __attribute__((always_inline)) uint16_t any_pin_isr_body(
         "push r27\n\t"                                                      \
         "in r24, %[rampz]\n\t"                                              \
         "push r24\n\t"                                                      \
-        "call fas_any_pin_slow_" #T #CHANNEL "\n\t"                         \
+        /* The step is made: other interrupts may come in while the C  */ \
+        /* body runs, except the queue fill, which shares the queues.    */ \
+        "lds r24, %[fillmsk]\n\t"                                           \
+        "mov r25, r24\n\t"                                                  \
+        "andi r24, %[toie]\n\t"                                             \
+        "push r24\n\t"                                                      \
+        "andi r25, ~(%[toie])\n\t"                                          \
+        "sts %[fillmsk], r25\n\t"                                           \
+        "sei\n\t"                                                           \
+        "call fas_any_pin_slow_" #T #CHANNEL "\n\t" /* returns irqs off */  \
+        "pop r24\n\t"                                                       \
+        "lds r25, %[fillmsk]\n\t"                                           \
+        "or r25, r24\n\t"                                                   \
+        "sts %[fillmsk], r25\n\t"                                           \
         "pop r24\n\t"                                                       \
         "out %[rampz], r24\n\t"                                             \
         "pop r27\n\t"                                                       \
@@ -269,7 +301,9 @@ static inline __attribute__((always_inline)) uint16_t any_pin_isr_body(
         [tcnt] "n"(_SFR_MEM_ADDR(TCNT##T)),                                 \
         [lead] "M"(ANY_PIN_MIN_LEAD),                                       \
         [rampz] "I"(_SFR_IO_ADDR(RAMPZ)),                                   \
-        [portb] "I"(_SFR_IO_ADDR(PORTB))); \
+        [portb] "I"(_SFR_IO_ADDR(PORTB)),                                   \
+        [fillmsk] "n"(_SFR_MEM_ADDR(ANY_PIN_FILL_TIMSK)),                   \
+        [toie] "M"(_BV(TOIE1))); \
   }
 
 // The entry layout the assembly path relies on.
@@ -277,6 +311,8 @@ static_assert(sizeof(struct queue_entry) == 6, "queue_entry size");
 static_assert(offsetof(struct queue_entry, steps) == 0, "queue_entry steps");
 static_assert(offsetof(struct queue_entry, ticks) == 2, "queue_entry ticks");
 static_assert(QUEUE_LEN <= 16, "index math");
+static_assert(TOIE1 == 0 && TOIE3 == 0 && TOIE4 == 0 && TOIE5 == 0,
+              "the queue fill's enable bit");
 
 #define ANY_PIN_ISR_GEN(T, CHANNEL, Q) ANY_PIN_ISR(T, CHANNEL, Q)
 ANY_PIN_ISR_GEN(FAS_TIMER_MODULE, A, 0)
