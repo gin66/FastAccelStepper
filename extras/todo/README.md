@@ -31,6 +31,7 @@ timer/PWM/PIO registers, and the ramp generator's log2 fixed-point math.
 | **040** | [SAMD51 synchronized start](040_samd51_synchronized_start.md) | ~20 k | 1–2 d | TCC cross-instance release to be identified. |
 | **040** | [Teensy synchronized start](040_teensy_synchronized_start.md) | ~20 k | 1–2 d | TMR within/cross-module release to be decided. |
 | **050** | [Cross-driver start skew — I2S dominates](050_cross_driver_skew.md) | ~100 k | 0.5 d | Medium: characterization. Up to **109 step periods** with an I2S driver; the old "cross-driver is 66% worse" ratio is withdrawn — the same-driver and cross-driver ranges overlap. |
+| **070** | [Pico DMA driver — one PIO SM for 16 steppers](070_pico_dma_driver.md) | ~150 k | 2–3 d | Alternative Pico driver: one DMA-fed SM streams mask+delta words from a wrapping ring buffer; 16 steppers on one SM instead of 8 per chip. PC test first, then HW + Saleae. Design: [white_paper_pio_dma.md](../doc/white_paper_pio_dma.md). |
 
 | **080** | [Cubic start (`s_h`) overlay](080_cubic_start.md) | ~200 k | 1–2 w | Later feature, not v1. |
 | **090** | [Common head speed](090_common_head_speed.md) | ~300 k | 1–2 w | Later planner. One acceleration and one max path speed for an x/y/z/… head. Waypoints are `dx, dy, dz, …, v`. |
@@ -43,7 +44,7 @@ timer/PWM/PIO registers, and the ramp generator's log2 fixed-point math.
 | **160** | [16-bit GPIO encoding](160_16bit_gpio_encoding.md) | ~800 k | 2–3 w | Cross-cutting type change: `pin_t` in every API, queue struct, platform init; 8-bit retained for AVR. |
 | **185** | [`getCurrentPosition()` blocks during a move (rp2040/rp2350)](185_getCurrentPosition_blocks_during_move.md) | ~50 k | 1 d | Saleae harness did not catch 2.0.1 bug: PIO RX FIFO drain loop blocks for the rest of a move. Create an arch-independent test that calls `getCurrentPosition()` during a move with bounded-time assertion. Test passes on all platforms; fails only on Pico 2.0.1. |
 | **500** | [Interrupt steps in Hz range](500_interrupt_steps_in_Hz_range.md) | ~500 k | 1–2 w | Bug: slow steps (e.g. 1 step/s) are not interruptible — `abort()` / `reset()` effectively non-functional. |
-| **total** | 18 items | ~6.13 M | 19–28 w | Priorities 040–185, plus 500. |
+| **total** | 19 items | ~6.28 M | 19–29 w | Priorities 040–185, plus 500. |
 
 ## Done
 
