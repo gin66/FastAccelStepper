@@ -141,6 +141,15 @@ static void fill_tick() {
   uint16_t pin_idx = hw_pin_ring_index(dma_idx);
   pico_dma_fill_run_min_lead(&g_fill, dma_idx, pin_idx,
                              PICO_DMA_MIN_FILL_WORDS);
+  uint16_t cur_pin = (uint16_t)(g_fill.pin_abs & PICO_DMA_RING_MASK);
+  for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
+    if (g_fill.queue[i] == NULL || !g_fill.queue_enabled[i]) {
+      continue;
+    }
+    if (!pico_dma_is_running_idx(&g_fill, i, cur_pin)) {
+      pico_dma_fill_set_queue_enabled(&g_fill, i, false);
+    }
+  }
 }
 
 static bool fill_timer_callback(repeating_timer_t* timer) {
@@ -338,11 +347,18 @@ AqeResultCode StepperQueue::addDirChangePauseToQueue(
 static void link_queue(StepperQueue* q) {
   if (g_fill.queue[q->_index] != q) {
     pico_dma_fill_set_queue(&g_fill, q->_index, q);
+  } else {
+    pico_dma_fill_set_queue_enabled(&g_fill, q->_index, true);
   }
 }
 
-static void start_one_locked(StepperQueue* q) {
+static void enable_queue(StepperQueue* q) {
   link_queue(q);
+  pico_dma_fill_set_queue_enabled(&g_fill, q->_index, true);
+}
+
+static void start_one_locked(StepperQueue* q) {
+  enable_queue(q);
   if (!g_armed) {
     pico_dma_fill_reset(&g_fill);
     pico_dma_fill_run_min_lead(&g_fill, 0, 0, PICO_DMA_MIN_FILL_WORDS);
@@ -400,7 +416,7 @@ void StepperQueue::forceStop() {
     pico_dma_fill_reset(&g_fill);
   } else {
     pico_dma_stop_stepper(&g_fill, _index);
-    link_queue(this);
+    pico_dma_fill_set_queue_enabled(&g_fill, _index, false);
     uint16_t dma_idx = hw_dma_ring_index();
     uint16_t pin_idx = hw_pin_ring_index(dma_idx);
     pico_dma_fill_run_min_lead(
@@ -417,6 +433,9 @@ bool StepperQueue::isRunning() const {
   uint16_t dma_idx = hw_dma_ring_index();
   uint16_t pin_idx = hw_pin_ring_index(dma_idx);
   bool running = pico_dma_is_running_idx(&g_fill, _index, pin_idx);
+  if (!running && g_fill.queue_enabled[_index]) {
+    pico_dma_fill_set_queue_enabled(&g_fill, _index, false);
+  }
   restore_interrupts(save);
   return running;
 }
@@ -539,7 +558,7 @@ AqeResultCode FastAccelStepperEngine::_syncStart(
   for (uint8_t i = 0; i < cnt; i++) {
     StepperQueue* q = nonNullSteppers[i]->_queue();
     if (q != nullptr && !q->ignore_commands) {
-      link_queue(q);
+      enable_queue(q);
     }
   }
   if (!was_armed) {

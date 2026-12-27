@@ -1112,6 +1112,25 @@ static void test_min_lead_and_playhead_jitter() {
   ok = st.pin_abs == pabs && st.pin_tick == ptick &&
        st.write_abs == wabs && st.pin_abs == 10;
   test_result("playhead jitter does not move backwards", ok);
+
+  printf("Running: pin poll does not advance dma_abs\n");
+  setup();
+  add_cmd(0, 255, 80, true);
+  pico_dma_fill_run(&st, 0, 0);
+  pico_dma_is_running(&st, 40);
+  pico_dma_fill_run(&st, 60, 40);
+  ok = st.pin_abs == 40 && st.dma_abs == 60;
+  test_result("pin poll does not advance dma_abs", ok);
+
+  printf("Running: disabled queue is not drained\n");
+  setup();
+  add_cmd(0, 1, 80, true);
+  pico_dma_fill_set_queue_enabled(&st, 0, false);
+  pico_dma_fill_run_min_lead(&st, 0, 0, PICO_DMA_MIN_FILL_WORDS);
+  ok = st.rises_emitted == 0 && !pico_dma_is_running_idx(&st, 0, 0);
+  pico_dma_fill_reset(&st);
+  ok = ok && st.queue_enabled[0];
+  test_result("disabled queue is not drained", ok);
 }
 
 int main() {

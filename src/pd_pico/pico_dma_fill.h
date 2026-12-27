@@ -10,6 +10,8 @@ struct pico_dma_pattern_word {
   uint16_t step_mask;  // 10-bit step level mask
   uint16_t sign;       // bit i set only on stepper i's rising edge
   uint16_t duration;   // ticks, 1..65535 (split at write time)
+  uint32_t step_port;  // step_mask expanded to the 20-bit port layout
+  uint32_t ring_word;  // prebuilt word when duration fits one word
 };
 
 struct pico_dma_pattern {
@@ -19,6 +21,8 @@ struct pico_dma_pattern {
   uint8_t pos;
   uint16_t member_mask;
   uint16_t member_phase[PICO_DMA_NUM_STEPPERS];  // next_rise % period
+  uint8_t member_rise_word[PICO_DMA_NUM_STEPPERS];
+  uint16_t prefix_rises[PICO_DMA_MAX_PATTERN_WORDS + 1];
   uint32_t next_edge;     // absolute tick of pattern.words[pos]
   uint32_t word_written;  // ticks of the current word already emitted (split)
   struct pico_dma_pattern_word words[PICO_DMA_MAX_PATTERN_WORDS];
@@ -47,8 +51,11 @@ struct pico_dma_fill_state {
 
   struct pico_dma_pattern pattern[PICO_DMA_NUM_STEPPERS];
   uint8_t pattern_count;
+  bool queue_enabled[PICO_DMA_NUM_STEPPERS];
   struct pico_dma_stepper_state stepper[PICO_DMA_NUM_STEPPERS];
   uint16_t level;  // current step level mask (bit i = stepper i)
+  uint32_t dir_port;  // current dir bits expanded to the 20-bit port layout
+  uint16_t idle_tail_words;  // consecutive idle words appended at the tail
 
   uint32_t write_abs;  // monotonic word index of next write
   uint32_t dma_abs;    // monotonic word index the DMA will read next
@@ -64,6 +71,8 @@ void pico_dma_fill_init(struct pico_dma_fill_state* state, uint32_t* ring,
                         uint16_t* sign);
 void pico_dma_fill_set_queue(struct pico_dma_fill_state* state, uint8_t idx,
                              StepperQueueBase* q);
+void pico_dma_fill_set_queue_enabled(struct pico_dma_fill_state* state,
+                                     uint8_t idx, bool enabled);
 void pico_dma_fill_reset(struct pico_dma_fill_state* state);
 
 // Advance the playhead inputs and write words into the ring.
