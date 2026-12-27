@@ -1,9 +1,19 @@
-# White paper: Pico DMA driver — one PIO state machine for 16 steppers
+# White paper: Pico DMA driver — one PIO state machine
 
 [Back to README](../../README.md) | [Pico platform](platforms/pico.md) | [Current PIO driver](pico_pio.md)
 
-Status: design, not yet implemented. This document is the source of truth for
-the `pico_dma` driver (compile-time flag `SUPPORT_RP_PICO_DMA`). The todo
+Status: implemented as an optional driver behind `-DSUPPORT_RP_PICO_DMA`
+(`src/pd_pico/pico_dma_*.cpp`). Verified on RP2040 hardware with the PC tests
+(`extras/tests/pc_based/test_33`) and Saleae tests; RP2350 is compile-verified
+so far. The implementation uses 10 steppers rather than the original 16:
+each word is `[delta:12][port:20]` with two adjacent port bits per stepper
+(step and dir), one 4096-word aligned ring (`size_bits = 14`), a 4096-tick
+horizon filled every 100 us, and a fixed 16 MHz tick. RP2040 chains two
+4096-lap DMA channels; RP2350 uses one endless channel. The pin window is one
+consecutive 20-GPIO block with step at `base+2i` and dir at `base+2i+1`.
+`src/pd_pico/pico_dma_constants.h` is the source of truth for the implemented
+layout and limits; sections below that still describe the original 16-stepper
+/ 16-bit-mask design are historical design notes where they differ. The todo
 entry is [070_pico_dma_driver.md](../todo/070_pico_dma_driver.md).
 
 ## 1. Summary

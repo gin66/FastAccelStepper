@@ -4,6 +4,11 @@
 
 ## Usage limits
 
+The default driver uses one PIO state machine per stepper (see
+[Implementation](#implementation)); the alternative PIO/DMA driver selected by
+`-DSUPPORT_RP_PICO_DMA` is described in
+[PIO/DMA driver](#piodma-driver-support_rp_pico_dma).
+
 * allows up to 200000 generated steps per second
 * RP2040 has two PIO blocks and RP2350 has three. Each block has four state
   machines, and one loaded stepper program serves that block's free machines.
@@ -28,12 +33,48 @@
 * Step signal can be any GPIO up to 31.
 * Direction delay is recommended.
 
+## PIO/DMA driver (`SUPPORT_RP_PICO_DMA`)
+
+Defining `-DSUPPORT_RP_PICO_DMA` at build time replaces the default PIO driver
+with an event-streaming driver built on **one** PIO state machine and one DMA
+stream:
+
+* Up to 10 steppers share one 4096-word DMA-fed ring. The ring holds words
+  `[delta:12][port:20]`: each stepper owns two adjacent port bits (step and
+  dir), so all 10 steppers occupy one consecutive 20-GPIO window. The first
+  connected stepper sets the window base; subsequent steppers must use step
+  pins `base+2i` and direction pins `base+2i+1`.
+* Each word lasts `delta + 1` ticks, where one tick is 1/16 MHz (62.5 ns); a
+  single word lasts at most 4096 ticks. The 100 us fill timer keeps a stream
+  horizon of 4096 ticks ahead of the pin playhead.
+* The PIO runs at 80 MHz from `clk_sys`; `clk_sys` must satisfy
+  `(clk_sys*256) % 80000000 == 0`, so 125 MHz and 150 MHz boards work and
+  133 MHz is rejected.
+* Direction changes travel in the same port word as the step stream, so the
+  four-command CPU drain pause used by the default PIO driver is not needed.
+  Position is tracked from checkpointed ring words and the DMA playhead.
+* RP2040 chains two 4096-transfer DMA channels because a channel's count
+  stops at zero; RP2350 uses a single endless-transfer channel. The driver
+  uses one state machine of one PIO block total, instead of one per stepper.
+* Position, pause, direction-change, synchronized-start and stop behaviour are
+  covered by `extras/tests/pc_based/test_33` and the Saleae hardware suite
+  (`SR_00`–`SR_16`, `SR_25`–`SR_27`, `SR_30`, `SR_31` on RP2040). RP2350 is
+  compile-verified so far. The white paper is
+  [white_paper_pio_dma.md](../white_paper_pio_dma.md); test `pio` driver in the
+  Saleae suite (there is no special driver name; Saleae observes the GPIO
+  step/dir signals).
+* Trade-offs: the DMA driver fixes the tick at 16 MHz, requires the
+  consecutive step/dir pin layout, and reserves one PIO state machine even for
+  a single stepper. The default PIO driver remains the flexible choice for
+  arbitrary pin assignments and up to 8/12 steppers.
+
 ## Implementation
 
-Uses the pio module. Pico (rp2040) offers two pios and pico 2 (rp2350) offers
-three pios. Each pio contains four state machines and every state machine can
-drive one stepper. `claim_pio_resources()` claims every free state machine of a
-block and loads the 27-word program once, so all claimed machines share it.
+The default driver uses the pio module. Pico (rp2040) offers two pios and
+pico 2 (rp2350) offers three pios. Each pio contains four state machines and
+every state machine can drive one stepper. `claim_pio_resources()` claims
+every free state machine of a block and loads the 27-word program once, so
+all claimed machines share it.
 
 The Pico driver runs with or without the core's FreeRTOS SMP. With
 `__FREERTOS` defined, a FreeRTOS task calls `manageSteppers()`; without it, a
@@ -312,4 +353,5 @@ board/framework lists are in
 [pico_registry_platform.md](../implemented/pico_registry_platform.md).
 
 See [pico PIO program flow](../pico_pio.md) for the generated state machine
-diagram.
+diagram of the default PIO driver; the DMA driver's 7-instruction program is
+described in [white_paper_pio_dma.md](../white_paper_pio_dma.md).

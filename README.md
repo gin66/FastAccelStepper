@@ -62,6 +62,13 @@ Notes:
    has not been re-measured. RISC-V always takes the PIO counter, so a RISC-V
    Pico 2 connects 11 even without `__FREERTOS`. Step pins 16..31 reach all
    three Pico 2 PIO blocks.
+4. With `-DSUPPORT_RP_PICO_DMA` the Pico/Pico 2 use the alternative PIO/DMA
+   driver: one PIO state machine total and up to 10 steppers on one
+   consecutive 20-GPIO step/dir window (step `base+2i`, dir `base+2i+1`), fed
+   by a 4096-word DMA ring with a 4096-tick fill horizon. The tick is fixed at
+   16 MHz and `clk_sys` must satisfy `(clk_sys*256) % 80000000 == 0` (125 MHz
+   and 150 MHz qualify; 133 MHz is rejected). See
+   [pico.md](extras/doc/platforms/pico.md#piodma-driver-support_rp_pico_dma).
 
 \* The 32 I2S steppers require an external demultiplexer (e.g. 74HC154, or a
 74HC138 cascade / 74HC595 shift registers) on the I2S data line. Using I2S
@@ -218,6 +225,7 @@ void loop() {
 | Planner modes (AFAP vs timed) | [planner_modes.md](extras/doc/planner_modes.md) |
 | ESP32 I2S driver | [esp32_i2s_driver.md](extras/doc/esp32_i2s_driver.md) |
 | Pico PIO program flow | [pico_pio.md](extras/doc/pico_pio.md) |
+| Pico DMA driver (alternative, `SUPPORT_RP_PICO_DMA`) | [white_paper_pio_dma.md](extras/doc/white_paper_pio_dma.md) |
 | SAMD51 design notes | [samd51/CONTEXT.md](extras/doc/samd51/CONTEXT.md) |
 | n-axis whitepaper | [n_axes_whitepaper.md](extras/doc/n_axes_whitepaper.md) |
 | Future work | [extras/todo/README.md](extras/todo/README.md) |
@@ -237,7 +245,7 @@ void loop() {
 | `fas_arch/` | Platform abstraction: compiler/framework detection, interrupt macros, Arduino-like polyfills |
 | `pd_avr/` | AVR pulse driver: timer-based stepper control for ATmega chips |
 | `pd_esp32/` | ESP32 pulse driver: RMT, MCPWM/PCNT, and I2S-based stepper control |
-| `pd_pico/` | RP2040/RP2350 pulse driver: PIO-based stepper control |
+| `pd_pico/` | RP2040/RP2350 pulse driver: PIO-based stepper control, plus optional one-SM PIO/DMA driver |
 | `pd_sam/` | SAM Due pulse driver: timer-based stepper control |
 | `pd_samd/` | SAMD51 pulse driver: TCC PWM-based stepper control |
 | `pd_teensy/` | Teensy 4.0/4.1 pulse driver: QuadTimer-based stepper control (EXPERIMENTAL) |

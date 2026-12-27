@@ -2,6 +2,10 @@
 
 [Back to README](../../README.md) | [Pico platform](platforms/pico.md)
 
+This page describes the default PIO driver (`pico_pio.cpp`). The optional
+PIO/DMA driver (`-DSUPPORT_RP_PICO_DMA`) uses a separate 7-instruction program
+driven by a DMA ring; see [white_paper_pio_dma.md](white_paper_pio_dma.md).
+
 State machine built by `stepper_make_program()` in `src/pd_pico/pico_pio.cpp`.
 One FIFO word is one command. The machine peels that word, pulses the step
 pin, updates the position held in the ISR, and pushes the position to the RX

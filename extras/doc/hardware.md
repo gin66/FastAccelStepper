@@ -14,7 +14,10 @@ or 3-wire connection:
   - esp32: This can be any output capable port pin, or use I2S for additional steppers:
     * I2S Mux mode: up to 32 additional steppers via external demultiplexer (IDF ≥5.3)
     * I2S Direct mode: 1-3 additional steppers using I2S controllers directly (IDF ≥5.3)
-  - pico: Any GPIO up to 31
+  - pico: Any GPIO up to 31 for the default PIO driver. With
+    `-DSUPPORT_RP_PICO_DMA`, all steppers share one consecutive 20-GPIO window:
+    step pins are `base+2i` and their direction pins `base+2i+1` (max 10
+    steppers).
   - atmel sam due: This can be one of each group of pins: 34/67/74/35, 17/36/72/37/42, 40/64/69/41, 9, 8/44, 7/45, 6
   - samd51: Any pin with a TCC waveform output in the board's variant table
     (checked at `stepperConnectToPin()`), one stepper per TCC instance
@@ -24,7 +27,8 @@ or 3-wire connection:
 * Direction Signal (optional)
   - This can be any output capable port pin.
   - esp32: Can also use I2S Mux slots for direction control (IDF ≥5.3)
-  - pico: Any GPIO up to 31
+  - pico: Any GPIO up to 31 for the default PIO driver; for the DMA driver the
+    direction pin must be the step pin plus one (`base+2i+1`).
   - Position counting up on direction pin high or low, as per optional parameter
     to `setDirectionPin()`. Default is high.
   - With external callback on esp32 derivates, even shift register outputs can be used
