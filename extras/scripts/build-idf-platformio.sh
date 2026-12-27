@@ -1,4 +1,5 @@
 #!/bin/sh
+set -e
 
 TARGETS=${1:-espidf}
 echo "execute for ${TARGETS}"
@@ -14,12 +15,13 @@ ROOT=`git rev-parse --show-toplevel`
 cd $ROOT
 
 # install platformio, if needed
-which pio
-if [ $? -ne 0 ]
+if ! command -v pio >/dev/null 2>&1
 then
 	# Install PlatformIO CLI
 	export PATH=$PATH:~/.platformio/penv/bin
-	curl -fsSL https://raw.githubusercontent.com/platformio/platformio-core-installer/master/get-platformio.py -o get-platformio.py
+	curl -fsSL --retry 8 --retry-delay 3 --retry-all-errors \
+		https://raw.githubusercontent.com/platformio/platformio-core-installer/master/get-platformio.py \
+		-o get-platformio.py
 	python3 get-platformio.py
 
 	# Use automated install from pio run
@@ -28,7 +30,6 @@ then
 	# pio platform install "espressif32"
 fi
 
-set -e
 for i in pio_espidf/*
 do
 	for p in ${TARGETS}

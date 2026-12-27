@@ -393,8 +393,11 @@ workflows:
       - atmelsam
       - samd51
       - rpipico
+      - rpipico_dma
       - rpipico2
+      - rpipico2_dma
       - rpipico2_nofreertos
+      - rpipico2_nofreertos_dma
     # Example directories built by build-pio-dirs.sh that this workflow must
     # not compile. The Saleae characterization app is written for a few targets
     # only and its compilation is not guaranteed for every environment the

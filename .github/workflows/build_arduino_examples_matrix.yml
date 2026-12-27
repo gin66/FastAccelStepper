@@ -89,8 +89,11 @@ jobs:
           - atmelsam
           - samd51
           - rpipico
+          - rpipico_dma
           - rpipico2
+          - rpipico2_dma
           - rpipico2_nofreertos
+          - rpipico2_nofreertos_dma
 
     runs-on: ubuntu-latest
 

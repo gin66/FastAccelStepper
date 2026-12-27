@@ -18,7 +18,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: get platformio
-      run: curl -fsSL https://raw.githubusercontent.com/platformio/platformio-core-installer/master/get-platformio.py -o get-platformio.py
+      run: curl -fsSL --retry 8 --retry-delay 3 --retry-all-errors https://raw.githubusercontent.com/platformio/platformio-core-installer/master/get-platformio.py -o get-platformio.py
     - name: install platformio
       run: python3 get-platformio.py
     - name: install platform atmelavr
