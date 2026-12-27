@@ -625,7 +625,7 @@ void FastAccelStepper::setCurrentPosition(int32_t new_pos) {
   int32_t delta = new_pos - getCurrentPosition();
   if (delta != 0) {
     StepperQueue* q = _queue();
-#if defined(SUPPORT_RP_PICO)
+#if defined(SUPPORT_RP_PICO) && !defined(SUPPORT_RP_PICO_DMA)
     q->pos_offset += delta;
 #endif
     struct queue_end_s* queue_end = &q->queue_end;
@@ -642,7 +642,7 @@ void FastAccelStepper::setPositionAfterCommandsCompleted(int32_t new_pos) {
   int32_t delta = new_pos - q->queue_end.pos;
   queue_end->pos = new_pos;
   if (delta != 0) {
-#if defined(SUPPORT_RP_PICO)
+#if defined(SUPPORT_RP_PICO) && !defined(SUPPORT_RP_PICO_DMA)
     q->pos_offset += delta;
 #endif
     _rg.advanceTargetPosition(delta);

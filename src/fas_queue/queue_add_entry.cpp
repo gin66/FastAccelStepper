@@ -68,7 +68,7 @@ AqeResultCode StepperQueue::addQueueEntry(const struct stepper_command_s* cmd,
 #if defined(SUPPORT_PAUSE_CMD_COUNTING)
   bool dir_changed = false;
 #endif
-#if defined(SUPPORT_RP_PICO)
+#if defined(SUPPORT_RP_PICO) && !defined(SUPPORT_RP_PICO_DMA)
   if (isQueueEmpty() && !isRunning()) {
     // store the offset from pico sm's step count and position
     pos_offset = queue_end.pos - getCurrentStepCount();
@@ -129,7 +129,7 @@ AqeResultCode StepperQueue::addQueueEntry(const struct stepper_command_s* cmd,
 #endif
     startQueue();
   } else {
-#if defined(SUPPORT_RP_PICO)
+#if defined(SUPPORT_RP_PICO) && !defined(SUPPORT_RP_PICO_DMA)
     // With PIO the feeder runs from the FIFO-not-full interrupt, which disables
     // itself once the ring drains. Re-arm it here for a queue that is already
     // running -- but only then. This branch is reached for start=false too, and

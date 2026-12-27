@@ -22,6 +22,10 @@
 #define PICO_DMA_RING_BYTES_BITS 14
 // Free span keeps 8 words in front of the DMA index.
 #define PICO_DMA_LEAD_WORDS 8
+// TX FIFO depth with PIO_FIFO_JOIN_TX, plus the SM and slack for the
+// one-word lag of the non-atomic hardware playhead read.
+#define PICO_DMA_FIFO_WORDS 8
+#define PICO_DMA_MIN_FILL_WORDS (PICO_DMA_FIFO_WORDS + 3)
 // Fill-ahead horizon in FAS ticks (256 us at 16 MHz).
 #define PICO_DMA_HORIZON_TICKS 4096
 // Position checkpoint spacing.

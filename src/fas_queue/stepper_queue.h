@@ -19,6 +19,8 @@
 #include "pd_sam/sam_queue.h"
 #elif defined(SUPPORT_SAMD51)
 #include "pd_samd/samd_queue.h"
+#elif defined(SUPPORT_RP_PICO_DMA)
+#include "pd_pico/pico_dma_queue.h"
 #elif defined(SUPPORT_RP_PICO)
 #include "pd_pico/pico_queue.h"
 #elif defined(SUPPORT_ESP32)

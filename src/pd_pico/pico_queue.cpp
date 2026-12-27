@@ -1,6 +1,6 @@
 #include "fas_queue/stepper_queue.h"
 
-#if defined(SUPPORT_RP_PICO)
+#if defined(SUPPORT_RP_PICO) && !defined(SUPPORT_RP_PICO_DMA)
 #if defined(__FREERTOS)
 #include <FreeRTOS.h>
 #include <task.h>

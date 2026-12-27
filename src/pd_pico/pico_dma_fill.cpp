@@ -1,12 +1,8 @@
 #include <stdint.h>
 #include <string.h>
 
-#if defined(SUPPORT_RP_PICO)
-#include "fas_queue/stepper_queue.h"
-#else
+#include "FastAccelStepper.h"
 #include "fas_queue/base.h"
-#endif
-
 #include "pd_pico/pico_dma_fill.h"
 
 static struct queue_entry* cur_entry(StepperQueueBase* q) {
@@ -145,7 +141,7 @@ static bool refill_stepper(struct pico_dma_fill_state* s, uint8_t i,
   while (q->read_idx != q->next_write_idx) {
     struct queue_entry* e = cur_entry(q);
     if (e->steps == 0) {
-      q->read_idx++;
+      q->read_idx = (uint8_t)(q->read_idx + 1);
       base += e->ticks;
       continue;
     }
@@ -184,7 +180,7 @@ static void finish_entry(struct pico_dma_fill_state* s, uint8_t i) {
   // boundary (write_tick).
   s->level &= (uint16_t)~(1u << i);
   if (q != NULL) {
-    q->read_idx++;
+    q->read_idx = (uint8_t)(q->read_idx + 1);
   }
   uint32_t base = st->next_rise;
   st->active = false;
@@ -438,6 +434,13 @@ static void update_playheads(struct pico_dma_fill_state* s, uint16_t dma_index,
   uint16_t pin_r = (uint16_t)(pin_index & PICO_DMA_RING_MASK);
 
   uint16_t dpin = (uint16_t)((pin_r - s->last_pin_ring) & PICO_DMA_RING_MASK);
+  // The hardware pin index is an instantaneous estimate from the DMA index,
+  // FIFO level and SM PC. Those reads are not atomic with each other, so the
+  // estimate can jitter backwards by a word. Treat a delta beyond half the
+  // ring as backwards jitter, not as a forward jump of the modulo index.
+  if (dpin >= PICO_DMA_RING_WORDS / 2u) {
+    dpin = 0;
+  }
   uint32_t new_pin = s->pin_abs + dpin;
   for (uint32_t k = s->pin_abs; k < new_pin; k++) {
     s->pin_tick += pico_dma_word_duration(s->ring[k & PICO_DMA_RING_MASK]);
@@ -446,6 +449,9 @@ static void update_playheads(struct pico_dma_fill_state* s, uint16_t dma_index,
   s->last_pin_ring = pin_r;
 
   uint16_t ddma = (uint16_t)((dma_r - s->last_dma_ring) & PICO_DMA_RING_MASK);
+  if (ddma >= PICO_DMA_RING_WORDS / 2u) {
+    ddma = 0;
+  }
   s->dma_abs += ddma;
   if (s->dma_abs < s->pin_abs) {
     s->dma_abs = s->pin_abs;
@@ -476,8 +482,9 @@ static bool pattern_fits_one_word(const struct pico_dma_pattern* pat) {
   return true;
 }
 
-void pico_dma_fill_run(struct pico_dma_fill_state* state, uint16_t dma_index,
-                       uint16_t pin_index) {
+void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
+                                uint16_t dma_index, uint16_t pin_index,
+                                uint8_t min_lead_words) {
   update_playheads(state, dma_index, pin_index);
 
   for (uint32_t guard = 0; guard < 2 * PICO_DMA_RING_WORDS; guard++) {
@@ -494,10 +501,15 @@ void pico_dma_fill_run(struct pico_dma_fill_state* state, uint16_t dma_index,
       break;
     }
     int32_t lead = (int32_t)(state->write_tick - state->pin_tick);
-    if (lead >= PICO_DMA_HORIZON_TICKS) {
+    uint32_t words_ahead = state->write_abs - state->pin_abs;
+    bool need_ticks = lead < PICO_DMA_HORIZON_TICKS;
+    bool need_words = words_ahead < min_lead_words;
+    if (!need_ticks && !need_words) {
       break;
     }
-    uint32_t rem_ticks = (uint32_t)(PICO_DMA_HORIZON_TICKS - lead);
+    uint32_t rem_ticks = need_ticks
+                             ? (uint32_t)(PICO_DMA_HORIZON_TICKS - lead)
+                             : PICO_DMA_MAX_WORD_TICKS;
 
     uint8_t pat_idx = earliest_pattern_index(state);
     if (pat_idx == 0xff) {
@@ -616,6 +628,11 @@ void pico_dma_fill_run(struct pico_dma_fill_state* state, uint16_t dma_index,
   }
 }
 
+void pico_dma_fill_run(struct pico_dma_fill_state* state, uint16_t dma_index,
+                       uint16_t pin_index) {
+  pico_dma_fill_run_min_lead(state, dma_index, pin_index, 0);
+}
+
 static uint32_t current_pin_abs(struct pico_dma_fill_state* s,
                                 uint16_t pin_index) {
   uint16_t pin_r = (uint16_t)(pin_index & PICO_DMA_RING_MASK);
@@ -627,12 +644,8 @@ static uint32_t current_pin_abs(struct pico_dma_fill_state* s,
   return s->pin_abs;
 }
 
-int32_t pico_dma_get_current_position(struct pico_dma_fill_state* state,
-                                      uint8_t idx, uint16_t pin_index) {
-  if (idx >= PICO_DMA_NUM_STEPPERS || state->queue[idx] == NULL) {
-    return 0;
-  }
-  uint32_t pin = current_pin_abs(state, pin_index);
+static int32_t consumed_signed_at(const struct pico_dma_fill_state* state,
+                                  uint8_t idx, uint32_t pin) {
   uint32_t boundary = pin - (pin % PICO_DMA_CHECKPOINT_WORDS);
   uint8_t slot = (uint8_t)((boundary / PICO_DMA_CHECKPOINT_WORDS) %
                            PICO_DMA_CHECKPOINT_COUNT);
@@ -644,6 +657,16 @@ int32_t pico_dma_get_current_position(struct pico_dma_fill_state* state,
       consumed += stepper_counts_up_port(state, idx, word) ? 1 : -1;
     }
   }
+  return consumed;
+}
+
+int32_t pico_dma_get_current_position(struct pico_dma_fill_state* state,
+                                      uint8_t idx, uint16_t pin_index) {
+  if (idx >= PICO_DMA_NUM_STEPPERS || state->queue[idx] == NULL) {
+    return 0;
+  }
+  uint32_t pin = current_pin_abs(state, pin_index);
+  int32_t consumed = consumed_signed_at(state, idx, pin);
   int32_t in_flight = state->emitted_signed[idx] - consumed;
 
   StepperQueueBase* q = state->queue[idx];
@@ -658,31 +681,37 @@ int32_t pico_dma_get_current_position(struct pico_dma_fill_state* state,
   return q->queue_end.pos - pending - in_flight;
 }
 
-bool pico_dma_is_running(struct pico_dma_fill_state* state,
-                         uint16_t pin_index) {
-  uint32_t pin = current_pin_abs(state, pin_index);
-  uint32_t boundary = pin - (pin % PICO_DMA_CHECKPOINT_WORDS);
-  uint8_t slot = (uint8_t)((boundary / PICO_DMA_CHECKPOINT_WORDS) %
-                           PICO_DMA_CHECKPOINT_COUNT);
-  uint32_t consumed = state->checkpoint_rises[slot];
-  for (uint32_t w = boundary; w < pin; w++) {
-    uint16_t sign = state->sign[w & PICO_DMA_RING_MASK];
-    while (sign) {
-      consumed++;
-      sign &= (uint16_t)(sign - 1u);
-    }
+bool pico_dma_is_running_idx(struct pico_dma_fill_state* state, uint8_t idx,
+                             uint16_t pin_index) {
+  if (idx >= PICO_DMA_NUM_STEPPERS || state->queue[idx] == NULL) {
+    return false;
   }
-  if (consumed != state->rises_emitted) {
+  uint32_t pin = current_pin_abs(state, pin_index);
+  int32_t consumed = consumed_signed_at(state, idx, pin);
+  if (consumed != state->emitted_signed[idx]) {
     return true;
   }
+  StepperQueueBase* q = state->queue[idx];
+  return q->read_idx != q->next_write_idx;
+}
+
+bool pico_dma_is_running(struct pico_dma_fill_state* state,
+                         uint16_t pin_index) {
   for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
-    StepperQueueBase* q = state->queue[i];
-    if (q == NULL) {
-      continue;
-    }
-    if (q->read_idx != q->next_write_idx) {
+    if (pico_dma_is_running_idx(state, i, pin_index)) {
       return true;
     }
   }
   return false;
+}
+
+void pico_dma_stop_stepper(struct pico_dma_fill_state* state, uint8_t idx) {
+  if (idx >= PICO_DMA_NUM_STEPPERS) {
+    return;
+  }
+  state->stepper[idx].active = false;
+  state->stepper[idx].waiting = false;
+  state->stepper[idx].steps_left = 0;
+  state->level &= (uint16_t)~(1u << idx);
+  state->rebuild = true;
 }

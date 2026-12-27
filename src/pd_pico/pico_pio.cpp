@@ -8,7 +8,8 @@
 // cycle info may be needed. Important to note,that wrap is not in use. Every
 // instruction is one cycle, unless an additional delay in cycles is given. The
 // code is:
-#if defined(PICO_RP2040) || defined(PICO_RP2350)
+#if (defined(PICO_RP2040) || defined(PICO_RP2350)) && \
+    !defined(SUPPORT_RP_PICO_DMA)
 #include <Arduino.h>
 
 #include <pico/stdlib.h>

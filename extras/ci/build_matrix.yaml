@@ -164,6 +164,12 @@ environments:
     template: rp2040
     board: pico
 
+  pico_dma:
+    template: rp2040
+    board: pico
+    board_build_f_cpu: 125000000L
+    build_flags: ["-DSUPPORT_RP_PICO_DMA"]
+
   nanorp2040connect:
     template: rp2040
     board: nanorp2040connect
@@ -182,6 +188,12 @@ environments:
     template: rp2040
     board: rpipico
     build_flags: ["-D__FREERTOS=1"]
+
+  rpipico_dma:
+    template: rp2040
+    board: rpipico
+    board_build_f_cpu: 125000000L
+    build_flags: ["-D__FREERTOS=1", "-DSUPPORT_RP_PICO_DMA"]
 
   adafruit_feather:
     template: rp2040
@@ -212,6 +224,16 @@ environments:
   rpipico2_nofreertos:
     template: rp2040
     board: rpipico2
+
+  rpipico2_dma:
+    template: rp2040
+    board: rpipico2
+    build_flags: ["-D__FREERTOS=1", "-DSUPPORT_RP_PICO_DMA"]
+
+  rpipico2_nofreertos_dma:
+    template: rp2040
+    board: rpipico2
+    build_flags: ["-DSUPPORT_RP_PICO_DMA"]
 
   rpipico2-riscv:
     template: rp2040

@@ -1077,6 +1077,43 @@ static void test_is_running() {
   test_result("is_running follows consumed rises", ok);
 }
 
+static void test_min_lead_and_playhead_jitter() {
+  printf("Running: min lead and playhead jitter\n");
+  setup();
+  add_cmd(0, 1, 16000, true);
+  pico_dma_fill_run(&st, 0, 0);
+  bool ok = st.write_abs < PICO_DMA_MIN_FILL_WORDS;
+
+  setup();
+  add_cmd(0, 1, 16000, true);
+  pico_dma_fill_run_min_lead(&st, 0, 0, PICO_DMA_MIN_FILL_WORDS);
+  ok = ok && st.write_abs >= PICO_DMA_MIN_FILL_WORDS;
+  static struct Timeline tl[PICO_DMA_NUM_STEPPERS];
+  ok = ok && decode_all(tl);
+  ok = ok && tl[0].rises == 1 && tl[0].rise[0] == 0;
+  for (uint32_t k = 0; ok && k < st.write_abs; k++) {
+    uint32_t d = pico_dma_word_duration(ring[k]);
+    if (d == 0 || d > PICO_DMA_MAX_WORD_TICKS) {
+      printf("  word %" PRIu32 " duration %" PRIu32 "\n", k, d);
+      ok = false;
+    }
+  }
+  test_result("min lead fills past horizon", ok);
+
+  printf("Running: playhead jitter does not move backwards\n");
+  setup();
+  add_cmd(0, 255, 80, true);
+  pico_dma_fill_run(&st, 0, 0);
+  pico_dma_fill_run(&st, 12, 10);
+  uint32_t pabs = st.pin_abs;
+  uint32_t ptick = st.pin_tick;
+  uint32_t wabs = st.write_abs;
+  pico_dma_fill_run(&st, 12, 9);
+  ok = st.pin_abs == pabs && st.pin_tick == ptick &&
+       st.write_abs == wabs && st.pin_abs == 10;
+  test_result("playhead jitter does not move backwards", ok);
+}
+
 int main() {
   test_single_step_encoding();
   test_even_stagger_10_steppers();
@@ -1098,6 +1135,7 @@ int main() {
   test_checkpoint_walk_bounded();
   test_is_running();
   test_idle_and_reset();
+  test_min_lead_and_playhead_jitter();
   printf("\nTotal: %d  Passed: %d  Failed: %d\n", test_passed + test_failed,
          test_passed, test_failed);
   return test_failed ? 1 : 0;

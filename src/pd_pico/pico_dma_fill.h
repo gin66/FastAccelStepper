@@ -71,8 +71,19 @@ void pico_dma_fill_reset(struct pico_dma_fill_state* state);
 void pico_dma_fill_run(struct pico_dma_fill_state* state, uint16_t dma_index,
                        uint16_t pin_index);
 
+// As above, but keep at least min_lead_words written ahead of the pin
+// playhead even when the horizon H is already reached. The DMA prefetches the
+// TX FIFO (8 words) plus the word in the SM, so a hardware stream must never
+// stop with fewer than that many valid words ahead of the pin.
+void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
+                                uint16_t dma_index, uint16_t pin_index,
+                                uint8_t min_lead_words);
+
 int32_t pico_dma_get_current_position(struct pico_dma_fill_state* state,
                                       uint8_t idx, uint16_t pin_index);
 bool pico_dma_is_running(struct pico_dma_fill_state* state, uint16_t pin_index);
+bool pico_dma_is_running_idx(struct pico_dma_fill_state* state, uint8_t idx,
+                             uint16_t pin_index);
+void pico_dma_stop_stepper(struct pico_dma_fill_state* state, uint8_t idx);
 
 #endif  // PD_PICO_PICO_DMA_FILL_H
