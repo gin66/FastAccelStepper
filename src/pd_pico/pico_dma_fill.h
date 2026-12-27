@@ -1,0 +1,78 @@
+#ifndef PD_PICO_PICO_DMA_FILL_H
+#define PD_PICO_PICO_DMA_FILL_H
+
+#include <stdint.h>
+
+#include "fas_queue/base.h"
+#include "pd_pico/pico_dma_constants.h"
+
+struct pico_dma_pattern_word {
+  uint16_t step_mask;  // 10-bit step level mask
+  uint16_t sign;       // bit i set only on stepper i's rising edge
+  uint16_t duration;   // ticks, 1..65535 (split at write time)
+};
+
+struct pico_dma_pattern {
+  bool active;
+  uint16_t period;
+  uint8_t word_count;
+  uint8_t pos;
+  uint16_t member_mask;
+  uint16_t member_phase[PICO_DMA_NUM_STEPPERS];  // next_rise % period
+  uint32_t next_edge;     // absolute tick of pattern.words[pos]
+  uint32_t word_written;  // ticks of the current word already emitted (split)
+  struct pico_dma_pattern_word words[PICO_DMA_MAX_PATTERN_WORDS];
+};
+
+struct pico_dma_stepper_state {
+  bool active;   // a rise is scheduled in a pattern
+  bool waiting;  // waiting for a pause/changed command to start at next_rise
+  bool dir_state;  // physical dir pin level (high = dir bit set)
+  uint16_t period;
+  uint16_t steps_left;  // remaining rises of the current command
+  uint32_t next_rise;   // absolute tick of the next rise (or wait_until)
+  bool count_up;
+};
+
+struct pico_dma_fill_state {
+  StepperQueueBase* queue[PICO_DMA_NUM_STEPPERS];
+  uint32_t* ring;
+  uint16_t* sign;
+
+  int32_t emitted_signed[PICO_DMA_NUM_STEPPERS];
+  int32_t checkpoint[PICO_DMA_CHECKPOINT_COUNT][PICO_DMA_NUM_STEPPERS];
+  uint16_t checkpoint_index[PICO_DMA_CHECKPOINT_COUNT];
+  uint32_t checkpoint_rises[PICO_DMA_CHECKPOINT_COUNT];
+  uint32_t rises_emitted;
+
+  struct pico_dma_pattern pattern[PICO_DMA_NUM_STEPPERS];
+  uint8_t pattern_count;
+  struct pico_dma_stepper_state stepper[PICO_DMA_NUM_STEPPERS];
+  uint16_t level;  // current step level mask (bit i = stepper i)
+
+  uint32_t write_abs;  // monotonic word index of next write
+  uint32_t dma_abs;    // monotonic word index the DMA will read next
+  uint32_t pin_abs;    // monotonic word index the pin has reached
+  uint32_t write_tick;
+  uint32_t pin_tick;
+  uint16_t last_dma_ring;
+  uint16_t last_pin_ring;
+  bool rebuild;
+};
+
+void pico_dma_fill_init(struct pico_dma_fill_state* state, uint32_t* ring,
+                        uint16_t* sign);
+void pico_dma_fill_set_queue(struct pico_dma_fill_state* state, uint8_t idx,
+                             StepperQueueBase* q);
+void pico_dma_fill_reset(struct pico_dma_fill_state* state);
+
+// Advance the playhead inputs and write words into the ring.
+// Both indices are the low 12 bits of the monotonic word counter.
+void pico_dma_fill_run(struct pico_dma_fill_state* state, uint16_t dma_index,
+                       uint16_t pin_index);
+
+int32_t pico_dma_get_current_position(struct pico_dma_fill_state* state,
+                                      uint8_t idx, uint16_t pin_index);
+bool pico_dma_is_running(struct pico_dma_fill_state* state, uint16_t pin_index);
+
+#endif  // PD_PICO_PICO_DMA_FILL_H

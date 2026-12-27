@@ -59,6 +59,14 @@ SRC_LIB_H=$(addprefix $(PRJ_ROOT)/src/,$(LIB_H))
 test_21: test_21.o
 	g++ -o $@ $< $(LDLIBS)
 
+test_33: test_33.o
+	g++ -o $@ $< $(LDLIBS)
+
+test_33.o: test_33.cpp $(PRJ_ROOT)/src/pd_pico/pico_dma_fill.cpp \
+	$(PRJ_ROOT)/src/pd_pico/pico_dma_fill.h \
+	$(PRJ_ROOT)/src/pd_pico/pico_dma_constants.h
+	g++ -c $(CXXFLAGS) -o $@ $<
+
 test_21.o: test_21.cpp $(PRJ_ROOT)/src/pd_esp32/i2s_fill.cpp $(PRJ_ROOT)/src/pd_esp32/i2s_fill.h $(PRJ_ROOT)/src/pd_esp32/i2s_constants.h
 	g++ -c $(CXXFLAGS) -o $@ $<
 
