@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#define SUPPORT_RP_PICO_DMA
 #include "FastAccelStepper.h"
 #include "pd_pico/pico_dma_fill.cpp"
 
