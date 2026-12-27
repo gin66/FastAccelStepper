@@ -1,3 +1,5 @@
+#if defined(SUPPORT_RP_PICO_DMA)
+
 #include <stdint.h>
 #include <string.h>
 
@@ -1034,3 +1036,5 @@ void pico_dma_stop_stepper(struct pico_dma_fill_state* state, uint8_t idx) {
   state->level_port &= ~pico_dma_step_bit(idx);
   state->rebuild = true;
 }
+
+#endif  // defined(SUPPORT_RP_PICO_DMA)
