@@ -39,8 +39,9 @@ void pico_dma_fill_set_queue_enabled(struct pico_dma_fill_state* state,
   if (!enabled) {
     memset(&state->stepper[idx], 0, sizeof(state->stepper[idx]));
     state->level &= (uint16_t)~(1u << idx);
-    state->rebuild = true;
+    state->level_port &= ~pico_dma_step_bit(idx);
   }
+  state->rebuild = true;
 }
 
 void pico_dma_fill_reset(struct pico_dma_fill_state* state) {
@@ -87,7 +88,7 @@ static bool stepper_counts_up_port(const struct pico_dma_fill_state* s,
   return dir_high == dir_high_counts_up;
 }
 
-static void write_word_port(struct pico_dma_fill_state* s, uint32_t port,
+static inline void write_word_port(struct pico_dma_fill_state* s, uint32_t port,
                             uint16_t sign, uint32_t duration) {
   if (duration > PICO_DMA_MAX_WORD_TICKS) {
     duration = PICO_DMA_MAX_WORD_TICKS;
@@ -112,6 +113,9 @@ static void write_word_port(struct pico_dma_fill_state* s, uint32_t port,
     s->rises_emitted++;
     if (s->stepper[i].steps_left > 0) {
       s->stepper[i].steps_left--;
+      if (s->stepper[i].steps_left == 0) {
+        s->finished_mask |= (uint16_t)(1u << i);
+      }
     }
     s->stepper[i].next_rise += s->stepper[i].period;
     StepperQueueBase* q = s->queue[i];
@@ -134,10 +138,7 @@ static void write_word_port(struct pico_dma_fill_state* s, uint32_t port,
   }
 }
 
-static void write_word(struct pico_dma_fill_state* s, uint16_t step_mask,
-                       uint16_t sign, uint32_t duration) {
-  write_word_port(s, expand_steps(step_mask) | s->dir_port, sign, duration);
-}
+
 
 // Pull queue entries for stepper i until the next rise command is found.
 // Leading pauses advance `base`. Returns true if a rise command was loaded.
@@ -198,6 +199,8 @@ static void finish_entry(struct pico_dma_fill_state* s, uint8_t i) {
   // The pulse of the just-finished last repetition falls at the period
   // boundary (write_tick).
   s->level &= (uint16_t)~(1u << i);
+  s->level_port &= ~pico_dma_step_bit(i);
+  s->finished_mask &= (uint16_t)~(1u << i);
   if (q != NULL) {
     q->read_idx = (uint8_t)(q->read_idx + 1);
   }
@@ -211,11 +214,15 @@ static void finish_entry(struct pico_dma_fill_state* s, uint8_t i) {
 
 static void process_pattern_boundary(struct pico_dma_fill_state* s,
                                      struct pico_dma_pattern* pat) {
-  uint16_t members = pat->member_mask;
-  for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
-    if ((members & (1u << i)) == 0) {
-      continue;
+  uint16_t bits = pat->member_mask;
+  while (bits) {
+    uint8_t i = 0;
+    uint16_t b = bits;
+    while ((b & 1u) == 0) {
+      b >>= 1;
+      i++;
     }
+    bits &= (uint16_t)(bits - 1u);
     if (s->stepper[i].steps_left == 0) {
       finish_entry(s, i);
     }
@@ -233,23 +240,52 @@ static void rebuild_patterns(struct pico_dma_fill_state* s) {
     bool ok = pat->active;
     if (ok) {
       uint16_t mm = pat->member_mask;
-      uint16_t same_period = 0;
+      uint32_t min_next = 0xffffffffu;
+      bool have_min = false;
+      uint16_t member_periods[PICO_DMA_NUM_STEPPERS];
       for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
-        if (s->stepper[i].active && s->stepper[i].period == pat->period) {
-          same_period |= (uint16_t)(1u << i);
-        }
+        member_periods[i] = 0;
+      }
+      for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
         if ((mm & (1u << i)) == 0) {
           continue;
         }
-        if (!s->stepper[i].active ||
-            s->stepper[i].period != pat->period) {
+        uint8_t rc = pat->member_rise_count[i];
+        if (rc == 0) {
           ok = false;
-        } else if ((uint16_t)(s->stepper[i].next_rise % pat->period) !=
+          continue;
+        }
+        uint16_t pi = (uint16_t)(pat->period / rc);
+        member_periods[i] = pi;
+        if (!s->stepper[i].active || s->stepper[i].period != pi) {
+          ok = false;
+        } else if ((uint16_t)(s->stepper[i].next_rise % pi) !=
                    pat->member_phase[i]) {
           ok = false;
+        } else {
+          uint32_t t = s->stepper[i].next_rise;
+          if (!have_min || (int32_t)(t - min_next) < 0) {
+            min_next = t;
+            have_min = true;
+          }
         }
       }
-      if (same_period != mm) {
+      // A newly active stepper sharing a member period must be regrouped.
+      for (uint8_t j = 0; j < PICO_DMA_NUM_STEPPERS && ok; j++) {
+        if ((s->stepper[j].active == false) || (mm & (1u << j))) {
+          continue;
+        }
+        for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
+          if (member_periods[i] == s->stepper[j].period) {
+            ok = false;
+            break;
+          }
+        }
+      }
+      if (ok && have_min && pat->pos == 0 && pat->word_written == 0 &&
+          pat->next_edge != min_next) {
+        // Same phase but a pause/entry boundary moved the next rise: keep the
+        // pattern words, but rebuild so the gap is emitted before them.
         ok = false;
       }
     }
@@ -271,6 +307,7 @@ static void rebuild_patterns(struct pico_dma_fill_state* s) {
   // Drop stale level bits for steppers whose patterns are being rebuilt.
   uint16_t stale = (uint16_t)(active_mask(s) & ~covered);
   s->level &= (uint16_t)~stale;
+  s->level_port &= ~expand_steps(stale);
 
   uint16_t remaining = (uint16_t)(active_mask(s) & ~covered);
   while (remaining) {
@@ -316,30 +353,105 @@ static void rebuild_patterns(struct pico_dma_fill_state* s) {
     }
     remaining &= (uint16_t)~group;
 
-    // Build sorted rise slots relative to origin.
-    uint32_t slot_time[PICO_DMA_NUM_STEPPERS];
-    uint16_t slot_mask[PICO_DMA_NUM_STEPPERS];
+    // Extend with aligned harmonic-period steppers into one shared pattern
+    // base, so the fast batch path can emit all of them together.
+    bool aligned = true;
+    for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
+      if ((group & (1u << i)) != 0 &&
+          s->stepper[i].next_rise != origin) {
+        aligned = false;
+      }
+    }
+    if (aligned) {
+      bool grew = true;
+      while (grew) {
+        grew = false;
+        for (uint8_t j = 0; j < PICO_DMA_NUM_STEPPERS; j++) {
+          if ((remaining & (1u << j)) == 0) {
+            continue;
+          }
+          if (s->stepper[j].next_rise != origin) {
+            continue;
+          }
+          uint32_t a = period;
+          uint32_t b = s->stepper[j].period;
+          if (a == 0 || b == 0) {
+            continue;
+          }
+          uint32_t ga = a;
+          uint32_t gb = b;
+          while (gb != 0) {
+            uint32_t t = ga % gb;
+            ga = gb;
+            gb = t;
+          }
+          uint32_t lcm = (a / ga) * b;
+          if (lcm > PICO_DMA_HORIZON_TICKS) {
+            continue;
+          }
+          uint16_t ng = (uint16_t)(group | (1u << j));
+          bool ok = true;
+          uint32_t rise_sum = 0;
+          for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
+            if ((ng & (1u << i)) == 0) {
+              continue;
+            }
+            uint16_t pi = s->stepper[i].period;
+            if (pi == 0 || (lcm % pi) != 0) {
+              ok = false;
+              break;
+            }
+            uint32_t rc = lcm / pi;
+            rise_sum += rc;
+            uint32_t left = s->stepper[i].steps_left;
+            if (rc == 0 || left == 0 || (left % rc) != 0) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok || rise_sum == 0 ||
+              2u * rise_sum > PICO_DMA_MAX_PATTERN_WORDS) {
+            continue;
+          }
+          period = (uint16_t)lcm;
+          group = ng;
+          remaining &= (uint16_t)~group;
+          grew = true;
+        }
+      }
+    }
+
+    // Build sorted rise slots relative to origin. A stepper whose period is
+    // a proper fraction of the shared pattern base can rise several times.
+    uint32_t slot_time[PICO_DMA_MAX_PATTERN_WORDS];
+    uint16_t slot_mask[PICO_DMA_MAX_PATTERN_WORDS];
     uint8_t slot_count = 0;
     for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
       if ((group & (1u << i)) == 0) {
         continue;
       }
-      uint32_t t = s->stepper[i].next_rise - origin;
-      uint8_t k = 0;
-      while (k < slot_count && slot_time[k] < t) {
-        k++;
-      }
-      if (k < slot_count && slot_time[k] == t) {
-        slot_mask[k] |= (uint16_t)(1u << i);
+      uint16_t pi = s->stepper[i].period;
+      if (pi == 0) {
         continue;
       }
-      for (uint8_t j = slot_count; j > k; j--) {
-        slot_time[j] = slot_time[j - 1];
-        slot_mask[j] = slot_mask[j - 1];
+      uint32_t first = s->stepper[i].next_rise - origin;
+      for (uint32_t t = first; t < (uint32_t)period; t += pi) {
+        uint8_t k = 0;
+        while (k < slot_count && slot_time[k] < t) {
+          k++;
+        }
+        if (k < slot_count && slot_time[k] == t) {
+          slot_mask[k] |= (uint16_t)(1u << i);
+          continue;
+        }
+        for (uint8_t j = slot_count; j > k; j--) {
+          slot_time[j] = slot_time[j - 1];
+          slot_mask[j] = slot_mask[j - 1];
+        }
+        slot_time[k] = t;
+        slot_mask[k] = (uint16_t)(1u << i);
+        slot_count++;
       }
-      slot_time[k] = t;
-      slot_mask[k] = (uint16_t)(1u << i);
-      slot_count++;
     }
 
     // Events: rises and explicit falls when high would exceed period/2.
@@ -349,7 +461,10 @@ static void rebuild_patterns(struct pico_dma_fill_state* s) {
     uint8_t ev_count = 0;
     uint16_t high = 0;
     uint32_t deadline[PICO_DMA_NUM_STEPPERS];
-    uint32_t half = (uint32_t)(period / 2u);
+    uint32_t half[PICO_DMA_NUM_STEPPERS];
+    for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
+      half[i] = (uint32_t)(s->stepper[i].period / 2u);
+    }
 
     for (uint8_t k = 0; k < slot_count; k++) {
       uint32_t t = slot_time[k];
@@ -380,7 +495,7 @@ static void rebuild_patterns(struct pico_dma_fill_state* s) {
       high = slot_mask[k];
       for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
         if (slot_mask[k] & (1u << i)) {
-          deadline[i] = t + half;
+          deadline[i] = t + half[i];
         }
       }
       ev_time[ev_count] = t;
@@ -416,9 +531,11 @@ static void rebuild_patterns(struct pico_dma_fill_state* s) {
     pat->active = true;
     pat->period = period;
     pat->member_mask = group;
+    pat->member_port_mask = expand_steps(group);
     for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
+      uint16_t pi = s->stepper[i].period;
       pat->member_phase[i] =
-          (uint16_t)(s->stepper[i].next_rise % period);
+          (pi != 0) ? (uint16_t)(s->stepper[i].next_rise % pi) : 0;
     }
     pat->next_edge = origin;
     pat->pos = 0;
@@ -426,6 +543,8 @@ static void rebuild_patterns(struct pico_dma_fill_state* s) {
     pat->word_count = ev_count;
     for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
       pat->member_rise_word[i] = 0;
+      pat->member_rise_bits[i] = 0;
+      pat->member_rise_count[i] = 0;
     }
     pat->prefix_rises[0] = 0;
     for (uint8_t j = 0; j < ev_count; j++) {
@@ -454,6 +573,8 @@ static void rebuild_patterns(struct pico_dma_fill_state* s) {
         }
         bits &= (uint16_t)(bits - 1u);
         pat->member_rise_word[i] = j;
+        pat->member_rise_bits[i] |= (1u << j);
+        pat->member_rise_count[i]++;
       }
       pat->prefix_rises[j + 1] = (uint16_t)(
           pat->prefix_rises[j] + __builtin_popcount((unsigned)ev_sign[j]));
@@ -479,7 +600,9 @@ static void update_pin_playhead(struct pico_dma_fill_state* s,
   // estimate can jitter backwards by a word. Treat a delta beyond half the
   // ring as backwards jitter, not as a forward jump of the modulo index.
   if (dpin >= PICO_DMA_RING_WORDS / 2u) {
-    dpin = 0;
+    // Backwards jitter from the non-atomic hardware estimate: keep the last
+    // accepted ring index so catching up does not count the same word twice.
+    return;
   }
   uint32_t new_pin = s->pin_abs + dpin;
   for (uint32_t k = s->pin_abs; k < new_pin; k++) {
@@ -498,26 +621,13 @@ static void update_playheads(struct pico_dma_fill_state* s, uint16_t dma_index,
   uint16_t ddma = (uint16_t)((dma_r - s->last_dma_ring) & PICO_DMA_RING_MASK);
   if (ddma >= PICO_DMA_RING_WORDS / 2u) {
     ddma = 0;
+  } else {
+    s->dma_abs += ddma;
+    s->last_dma_ring = dma_r;
   }
-  s->dma_abs += ddma;
   if (s->dma_abs < s->pin_abs) {
     s->dma_abs = s->pin_abs;
   }
-  s->last_dma_ring = dma_r;
-}
-
-static uint32_t earliest_pattern_index(const struct pico_dma_fill_state* s) {
-  uint8_t best = 0xff;
-  for (uint8_t p = 0; p < s->pattern_count; p++) {
-    if (!s->pattern[p].active) {
-      continue;
-    }
-    if (best == 0xff ||
-        (int32_t)(s->pattern[p].next_edge - s->pattern[best].next_edge) < 0) {
-      best = p;
-    }
-  }
-  return best;
 }
 
 static bool pattern_fits_one_word(const struct pico_dma_pattern* pat) {
@@ -534,11 +644,10 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
                                 uint8_t min_lead_words) {
   update_playheads(state, dma_index, pin_index);
 
-  for (uint32_t guard = 0; guard < 2 * PICO_DMA_RING_WORDS; guard++) {
-    if (sync_steppers(state)) {
-      state->rebuild = true;
-    }
+  uint32_t guard = 0;
+  for (; guard < 2 * PICO_DMA_RING_WORDS; guard++) {
     if (state->rebuild) {
+      sync_steppers(state);
       rebuild_patterns(state);
       state->rebuild = false;
     }
@@ -547,12 +656,28 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
     if (fw == 0) {
       break;
     }
-    uint8_t pat_idx = earliest_pattern_index(state);
+    struct pico_dma_pattern* pat = NULL;
+    uint32_t next_edge = 0;
+    bool have_pattern = false;
+    struct pico_dma_pattern* qscan = state->pattern;
+    for (uint8_t p = 0; p < state->pattern_count; p++, qscan++) {
+      struct pico_dma_pattern* q = qscan;
+      if (!q->active) {
+        continue;
+      }
+      if (state->pattern_count == 1) {
+        pat = q;
+      }
+      if (!have_pattern || (int32_t)(q->next_edge - next_edge) < 0) {
+        next_edge = q->next_edge;
+      }
+      have_pattern = true;
+    }
     int32_t lead = (int32_t)(state->write_tick - state->pin_tick);
     uint32_t words_ahead = state->write_abs - state->pin_abs;
     bool need_ticks = lead < PICO_DMA_HORIZON_TICKS;
     bool need_words = words_ahead < min_lead_words;
-    bool need_tail = (pat_idx == 0xff) &&
+    bool need_tail = !have_pattern &&
                      (state->idle_tail_words < min_lead_words);
     if (!need_ticks && !need_words && !need_tail) {
       break;
@@ -561,8 +686,9 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
                              ? (uint32_t)(PICO_DMA_HORIZON_TICKS - lead)
                              : PICO_DMA_MAX_WORD_TICKS;
 
-    if (pat_idx == 0xff) {
+    if (!have_pattern) {
       state->level = 0;
+      state->level_port = 0;
       while (free_words(state) > 0) {
         int32_t idle_lead =
             (int32_t)(state->write_tick - state->pin_tick);
@@ -590,9 +716,8 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
     }
     state->idle_tail_words = 0;
 
-    struct pico_dma_pattern* pat = &state->pattern[pat_idx];
-    if ((int32_t)(pat->next_edge - state->write_tick) > 0) {
-      uint32_t gap = pat->next_edge - state->write_tick;
+    if ((int32_t)(next_edge - state->write_tick) > 0) {
+      uint32_t gap = next_edge - state->write_tick;
       uint32_t dur = gap < rem_ticks ? gap : rem_ticks;
       if (dur > PICO_DMA_MAX_WORD_TICKS) {
         dur = PICO_DMA_MAX_WORD_TICKS;
@@ -601,25 +726,29 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
         break;
       }
       state->level = 0;
-      write_word(state, 0, 0, dur);
+      state->level_port = 0;
+      write_word_port(state, state->dir_port, 0, dur);
       continue;
     }
 
     // Single-pattern batch copy from pos == 0.
-    if (state->pattern_count == 1 && pat->pos == 0 &&
-        pat->word_written == 0 && pat->period <= rem_ticks &&
-        pattern_fits_one_word(pat)) {
-      uint16_t min_steps = 0xffff;
+    if (pat != NULL && pat->pos == 0 && pat->word_written == 0 &&
+        pat->period <= rem_ticks && pattern_fits_one_word(pat)) {
+      uint32_t reps = 0xffffffffu;
       bool any_member = false;
       for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
         if (pat->member_mask & (1u << i)) {
           any_member = true;
-          if (state->stepper[i].steps_left < min_steps) {
-            min_steps = state->stepper[i].steps_left;
+          uint8_t rc = pat->member_rise_count[i];
+          if (rc > 0) {
+            uint32_t max_reps = state->stepper[i].steps_left / rc;
+            if (max_reps < reps) {
+              reps = max_reps;
+            }
           }
         }
       }
-      uint32_t reps = any_member ? min_steps : 0;
+      if (!any_member) reps = 0;
       uint32_t rfree = fw / pat->word_count;
       uint32_t rticks = rem_ticks / pat->period;
       if (rfree < reps) reps = rfree;
@@ -661,10 +790,13 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
           for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
             int32_t emitted = state->emitted_signed[i];
             if (pat->member_mask & (1u << i)) {
-              uint32_t cnt = full_reps;
-              if (pat->member_rise_word[i] < rem) {
-                cnt++;
-              }
+              uint32_t mask = (rem == 0) ? 0u
+                                         : ((rem >= 32) ? 0xffffffffu
+                                                        : ((1u << rem) - 1u));
+              uint32_t cnt =
+                  full_reps * (uint32_t)pat->member_rise_count[i] +
+                  (uint32_t)__builtin_popcount(
+                      pat->member_rise_bits[i] & mask);
               emitted += state->stepper[i].count_up
                              ? (int32_t)cnt
                              : -(int32_t)cnt;
@@ -683,18 +815,26 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
           }
           bits &= (uint16_t)(bits - 1u);
           bool is_up = state->stepper[i].count_up;
-          state->emitted_signed[i] += is_up ? (int32_t)reps : -(int32_t)reps;
+          uint32_t used = reps * (uint32_t)pat->member_rise_count[i];
+          state->emitted_signed[i] +=
+              is_up ? (int32_t)used : -(int32_t)used;
           if (state->stepper[i].steps_left > 0) {
             state->stepper[i].steps_left =
-                (uint16_t)(state->stepper[i].steps_left - reps);
+                (used >= state->stepper[i].steps_left)
+                    ? 0
+                    : (uint16_t)(state->stepper[i].steps_left - used);
+            if (state->stepper[i].steps_left == 0) {
+              state->finished_mask |= (uint16_t)(1u << i);
+            }
           }
           state->stepper[i].next_rise +=
-              (uint32_t)reps * state->stepper[i].period;
+              (uint32_t)reps * (uint32_t)pat->period;
           StepperQueueBase* q = state->queue[i];
           if (q != NULL) {
             struct queue_entry* e = cur_entry(q);
             if (e->steps > 0) {
-              e->steps = (uint8_t)(e->steps - reps);
+              e->steps = (used >= e->steps) ? 0
+                                            : (uint8_t)(e->steps - used);
             }
           }
         }
@@ -702,6 +842,9 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
             (uint32_t)reps * (uint32_t)pat->prefix_rises[n];
         state->level = (uint16_t)((state->level & ~pat->member_mask) |
                                   pat->words[n - 1].step_mask);
+        state->level_port =
+            (state->level_port & ~pat->member_port_mask) |
+            expand_steps(pat->words[n - 1].step_mask);
         pat->next_edge += (uint32_t)reps * pat->period;
         process_pattern_boundary(state, pat);
         continue;
@@ -711,7 +854,8 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
     // Hardware lead mode: avoid splitting a fast repeated pattern at the
     // horizon boundary. Leaving less than one period unused keeps pos == 0
     // so the next call can batch-copy full repetitions again.
-    if (min_lead_words != 0 && pat->pos == 0 && pat->word_written == 0 &&
+    if (pat != NULL && min_lead_words != 0 && !need_words &&
+        pat->pos == 0 && pat->word_written == 0 &&
         pat->period <= PICO_DMA_HORIZON_TICKS &&
         lead >= PICO_DMA_HORIZON_TICKS / 2 &&
         rem_ticks < pat->period) {
@@ -721,54 +865,82 @@ void pico_dma_fill_run_min_lead(struct pico_dma_fill_state* state,
     // Merged per-word path (partial repetitions, splitting, unequal periods).
     // Apply every pattern that starts (or continues) a word at write_tick
     // simultaneously, then emit until the earliest of their word ends.
-    uint32_t emit_d = rem_ticks;
-    if (emit_d > PICO_DMA_MAX_WORD_TICKS) {
-      emit_d = PICO_DMA_MAX_WORD_TICKS;
-    }
-    uint16_t sign_union = 0;
-    uint16_t participating = 0;
-    uint32_t start_tick = state->write_tick;
-    for (uint8_t p = 0; p < state->pattern_count; p++) {
-      struct pico_dma_pattern* q = &state->pattern[p];
-      if (!q->active) {
-        continue;
+    uint32_t rem_now = rem_ticks;
+    uint32_t fw_now = fw;
+    uint32_t lead_now = lead;
+    uint32_t words_now = words_ahead;
+    const uint32_t dir_port_const = state->dir_port;
+    while (fw_now > 0) {
+      uint32_t emit_d = rem_now;
+      if (emit_d > PICO_DMA_MAX_WORD_TICKS) {
+        emit_d = PICO_DMA_MAX_WORD_TICKS;
       }
-      if ((int32_t)(q->next_edge - start_tick) != 0) {
-        continue;
-      }
-      participating |= (uint16_t)(1u << p);
-      if (q->word_written == 0) {
-        sign_union |= q->words[q->pos].sign;
-        state->level =
-            (uint16_t)((state->level & ~q->member_mask) |
-                       q->words[q->pos].step_mask);
-      }
-      uint32_t full_dur = q->words[q->pos].duration;
-      uint32_t rem_d = full_dur - q->word_written;
-      if (rem_d < emit_d) {
-        emit_d = rem_d;
-      }
-    }
-    if (participating == 0 || emit_d == 0) {
-      break;
-    }
-    write_word(state, state->level, sign_union, emit_d);
-    for (uint8_t p = 0; p < state->pattern_count; p++) {
-      struct pico_dma_pattern* q = &state->pattern[p];
-      if ((participating & (1u << p)) == 0) {
-        continue;
-      }
-      uint32_t full_dur = q->words[q->pos].duration;
-      q->next_edge += emit_d;
-      q->word_written += emit_d;
-      if (q->word_written == full_dur) {
-        q->word_written = 0;
-        q->pos++;
-        if (q->pos >= q->word_count) {
-          q->pos = 0;
-          process_pattern_boundary(state, q);
+      uint16_t sign_union = 0;
+      uint16_t participating = 0;
+      uint32_t start_tick = state->write_tick;
+      struct pico_dma_pattern* q = state->pattern;
+      uint16_t pbit = 1;
+      for (uint8_t p = 0; p < state->pattern_count; p++, q++, pbit++) {
+        if (!q->active) {
+          continue;
+        }
+        if ((int32_t)(q->next_edge - start_tick) != 0) {
+          continue;
+        }
+        participating |= pbit;
+        if (q->word_written == 0) {
+          sign_union |= q->words[q->pos].sign;
+          state->level =
+              (uint16_t)((state->level & ~q->member_mask) |
+                         q->words[q->pos].step_mask);
+          state->level_port =
+              (state->level_port & ~q->member_port_mask) |
+              q->words[q->pos].step_port;
+        }
+        uint32_t full_dur = q->words[q->pos].duration;
+        uint32_t rem_d = full_dur - q->word_written;
+        if (rem_d < emit_d) {
+          emit_d = rem_d;
         }
       }
+      if (participating == 0 || emit_d == 0) {
+        break;
+      }
+      write_word_port(state, state->level_port | dir_port_const, sign_union,
+                      emit_d);
+      lead_now += emit_d;
+      words_now++;
+      fw_now--;
+      q = state->pattern;
+      pbit = 1;
+      for (uint8_t p = 0; p < state->pattern_count; p++, q++, pbit++) {
+        if ((participating & pbit) == 0) {
+          continue;
+        }
+        uint32_t full_dur = q->words[q->pos].duration;
+        q->next_edge += emit_d;
+        q->word_written += emit_d;
+        if (q->word_written == full_dur) {
+          q->word_written = 0;
+          q->pos++;
+          if (q->pos >= q->word_count) {
+            q->pos = 0;
+            if ((q->member_mask & state->finished_mask) != 0) {
+              process_pattern_boundary(state, q);
+            }
+          }
+        }
+      }
+      if (state->rebuild) {
+        break;
+      }
+      bool ticks2 = (int32_t)lead_now < PICO_DMA_HORIZON_TICKS;
+      bool words_need2 = words_now < min_lead_words;
+      if (!ticks2 && !words_need2) {
+        break;
+      }
+      rem_now = ticks2 ? (uint32_t)(PICO_DMA_HORIZON_TICKS - lead_now)
+                       : PICO_DMA_MAX_WORD_TICKS;
     }
   }
 }
@@ -859,5 +1031,6 @@ void pico_dma_stop_stepper(struct pico_dma_fill_state* state, uint8_t idx) {
   state->stepper[idx].waiting = false;
   state->stepper[idx].steps_left = 0;
   state->level &= (uint16_t)~(1u << idx);
+  state->level_port &= ~pico_dma_step_bit(idx);
   state->rebuild = true;
 }

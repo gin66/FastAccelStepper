@@ -133,6 +133,23 @@ static void arm_stream() {
   g_armed = true;
 }
 
+static void stop_stream_underrun() {
+  // DMA has overtaken the writer. Continuing lets the DMA walk the ring and
+  // replay old words while the fill ISR starves the USB IRQ. Stop the stream
+  // and clear the state instead of leaving the board unresponsive.
+  pio_sm_set_enabled(g_pio, g_sm, false);
+  dma_abort_all();
+  pio_sm_clear_fifos(g_pio, g_sm);
+  pico_dma_pio_set_pins_low(g_pio, g_sm, (uint)g_window_base);
+  pio_sm_restart(g_pio, g_sm);
+  pio_sm_exec(g_pio, g_sm, pio_encode_jmp(PICO_DMA_PIO_WRAP_TARGET));
+  g_armed = false;
+  for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
+    pico_dma_fill_set_queue(&g_fill, i, NULL);
+  }
+  pico_dma_fill_reset(&g_fill);
+}
+
 static void fill_tick() {
   if (!g_armed) {
     return;
@@ -141,6 +158,10 @@ static void fill_tick() {
   uint16_t pin_idx = hw_pin_ring_index(dma_idx);
   pico_dma_fill_run_min_lead(&g_fill, dma_idx, pin_idx,
                              PICO_DMA_MIN_FILL_WORDS);
+  if (g_fill.dma_abs > g_fill.write_abs) {
+    stop_stream_underrun();
+    return;
+  }
   uint16_t cur_pin = (uint16_t)(g_fill.pin_abs & PICO_DMA_RING_MASK);
   for (uint8_t i = 0; i < PICO_DMA_NUM_STEPPERS; i++) {
     if (g_fill.queue[i] == NULL || !g_fill.queue_enabled[i]) {
@@ -424,6 +445,8 @@ void StepperQueue::forceStop() {
   }
   restore_interrupts(save);
 }
+
+
 
 bool StepperQueue::isRunning() const {
   if (!g_armed || !g_hw_installed) {

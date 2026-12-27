@@ -20,8 +20,11 @@ struct pico_dma_pattern {
   uint8_t word_count;
   uint8_t pos;
   uint16_t member_mask;
+  uint32_t member_port_mask;
   uint16_t member_phase[PICO_DMA_NUM_STEPPERS];  // next_rise % period
   uint8_t member_rise_word[PICO_DMA_NUM_STEPPERS];
+  uint32_t member_rise_bits[PICO_DMA_NUM_STEPPERS];
+  uint8_t member_rise_count[PICO_DMA_NUM_STEPPERS];
   uint16_t prefix_rises[PICO_DMA_MAX_PATTERN_WORDS + 1];
   uint32_t next_edge;     // absolute tick of pattern.words[pos]
   uint32_t word_written;  // ticks of the current word already emitted (split)
@@ -54,7 +57,9 @@ struct pico_dma_fill_state {
   bool queue_enabled[PICO_DMA_NUM_STEPPERS];
   struct pico_dma_stepper_state stepper[PICO_DMA_NUM_STEPPERS];
   uint16_t level;  // current step level mask (bit i = stepper i)
+  uint32_t level_port;  // level expanded to the 20-bit port layout
   uint32_t dir_port;  // current dir bits expanded to the 20-bit port layout
+  uint16_t finished_mask;  // steppers whose steps_left reached zero
   uint16_t idle_tail_words;  // consecutive idle words appended at the tail
 
   uint32_t write_abs;  // monotonic word index of next write

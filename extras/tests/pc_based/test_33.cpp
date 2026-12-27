@@ -1100,6 +1100,74 @@ static void test_min_lead_and_playhead_jitter() {
   }
   test_result("min lead fills past horizon", ok);
 
+  printf("Running: min lead keeps slow multi-word pattern valid\n");
+  setup();
+  add_cmd(0, 8, 3200, true);
+  pico_dma_fill_run_min_lead(&st, 0, 0, PICO_DMA_MIN_FILL_WORDS);
+  ok = decode_all(tl);
+  ok = ok && st.rises_emitted >= 1 &&
+       st.write_abs >= PICO_DMA_MIN_FILL_WORDS;
+  test_result("min lead keeps slow multi-word pattern valid", ok);
+
+  printf("Running: min lead unequal periods\n");
+  setup();
+  add_cmd(0, 200, 160, true);
+  add_cmd(1, 200, 320, true);
+  for (int iter = 0; iter < 1000 && st.rises_emitted < 400; iter++) {
+    uint16_t idx = (uint16_t)(st.write_abs & PICO_DMA_RING_MASK);
+    pico_dma_fill_run_min_lead(&st, idx, idx, PICO_DMA_MIN_FILL_WORDS);
+  }
+  ok = decode_all(tl);
+  ok = ok && st.rises_emitted == 400 && tl[0].rises == 200 &&
+       tl[1].rises == 200;
+  for (int k = 0; ok && k < 10; k++) {
+    if (tl[0].rise[k] != (uint32_t)k * 160u ||
+        tl[1].rise[k] != (uint32_t)k * 320u) {
+      printf("  k=%d A=%" PRIu32 " B=%" PRIu32 "\n", k, tl[0].rise[k],
+             tl[1].rise[k]);
+      ok = false;
+    }
+  }
+  test_result("min lead unequal periods", ok);
+
+  printf("Running: second period continues after first finishes\n");
+  setup();
+  add_cmd(0, 200, 160, true);
+  add_cmd(1, 200, 320, true);
+  uint32_t pin_abs = 0;
+  for (int iter = 0; iter < 2000 && st.rises_emitted < 400; iter++) {
+    uint32_t used = 0;
+    while (pin_abs < st.write_abs) {
+      uint32_t dur = pico_dma_word_duration(
+          ring[pin_abs & PICO_DMA_RING_MASK]);
+      if (used + dur > 1600) break;
+      used += dur;
+      pin_abs++;
+    }
+    uint16_t p = (uint16_t)(pin_abs & PICO_DMA_RING_MASK);
+    pico_dma_fill_run_min_lead(&st, p, p, PICO_DMA_MIN_FILL_WORDS);
+  }
+  ok = decode_all(tl);
+  ok = ok && st.rises_emitted == 400 && tl[0].rises == 200 &&
+       tl[1].rises == 200;
+  test_result("second period continues after first finishes", ok);
+
+  printf("Running: pause is not skipped by pattern reuse\n");
+  setup();
+  add_cmd(0, 5, 640, true);
+  add_cmd(0, 0, 12800, true);
+  add_cmd(0, 5, 640, true);
+  pico_dma_fill_run_min_lead(&st, 0, 0, PICO_DMA_MIN_FILL_WORDS);
+  ok = decode_all(tl);
+  ok = ok && tl[0].rises == 5;
+  for (int k = 0; ok && k < 5; k++) {
+    if (tl[0].rise[k] != (uint32_t)k * 640u) {
+      printf("  rise[%d]=%" PRIu32 "\n", k, tl[0].rise[k]);
+      ok = false;
+    }
+  }
+  test_result("pause is not skipped by pattern reuse", ok);
+
   printf("Running: playhead jitter does not move backwards\n");
   setup();
   add_cmd(0, 255, 80, true);
